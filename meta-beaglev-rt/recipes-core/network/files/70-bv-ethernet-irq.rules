@@ -1,0 +1,1 @@
+ACTION=="add", SUBSYSTEM=="net", SUBSYSTEMS=="platform", KERNELS=="20110000.ethernet", TAG+="systemd", ENV{SYSTEMD_WANTS}+="bv-ethernet-irq@20110000.ethernet.service"

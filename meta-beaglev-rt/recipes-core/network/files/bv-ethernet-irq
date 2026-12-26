@@ -1,0 +1,84 @@
+#!/bin/sh
+set -eu
+
+mac=20110000.ethernet
+
+mac_irq() {
+    irq_path=$1
+    [ -r "$irq_path/chip_name" ] && [ -r "$irq_path/hwirq" ] || return 1
+    IFS= read -r chip < "$irq_path/chip_name" && [ "$chip" = "SiFive PLIC" ] || return 1
+    IFS= read -r hwirq < "$irq_path/hwirq" || return 1
+    printf '%s\n' "$mac_irqs" | grep -qxF "$hwirq"
+}
+
+read_mac_irqs() {
+    interrupts=$1/bus/platform/devices/$mac/of_node/interrupts
+    [ -r "$interrupts" ] || return 1
+    octets=$(od -An -v -tu1 "$interrupts") || return 1
+    printf '%s\n' "$octets" | awk '
+        {
+            for (i = 1; i <= NF; i++) {
+                cell = 256 * cell + $i
+                if (++bytes == 4) {
+                    printf "%.0f\n", cell
+                    bytes = cell = 0
+                }
+            }
+        }
+        END { if (bytes || NR == 0) exit 1 }
+    '
+}
+
+if [ "$#" -eq 2 ]; then
+    # irqbalance passes the device path and Linux IRQ number.
+    mac_irqs=$(read_mac_irqs /sys) || exit 0
+    if mac_irq "/sys/kernel/irq/$2"; then
+        printf '%s\n' ban=true
+    fi
+    exit 0
+fi
+
+if [ "$#" -ne 4 ] || [ "$1" != pin ] || [ "$2" != "$mac" ]; then
+    printf 'Usage: %s pin %s SYSFS PROC_IRQ\n' "$0" "$mac" >&2
+    exit 2
+fi
+
+sys=$3
+irqdir=$4
+if ! mac_irqs=$(read_mac_irqs "$sys") || [ -z "$mac_irqs" ]; then
+    printf '%s: cannot read MAC interrupt lines from device tree\n' "$mac" >&2
+    exit 1
+fi
+
+assigned=0
+failed=0
+for irq_path in "$sys/kernel/irq/"*; do
+    mac_irq "$irq_path" || continue
+    [ -r "$irq_path/actions" ] || continue
+    IFS= read -r actions < "$irq_path/actions" || continue
+    [ -n "$actions" ] || continue
+    irq=${irq_path##*/}
+    affinity=$irqdir/$irq/smp_affinity_list
+
+    case "$actions" in
+        *,*)
+            printf '%s: IRQ %s is shared (%s); leaving it unchanged\n' "$mac" "$irq" "$actions" >&2
+            failed=1
+            continue
+            ;;
+    esac
+
+    if [ ! -w "$affinity" ] || ! printf '2\n' > "$affinity" ||
+        ! IFS= read -r actual < "$affinity" || [ "$actual" != 2 ]; then
+        printf '%s: could not pin IRQ %s to CPU2\n' "$mac" "$irq" >&2
+        failed=1
+        continue
+    fi
+    assigned=$((assigned + 1))
+done
+
+if [ "$assigned" -eq 0 ] || [ "$failed" -ne 0 ]; then
+    printf '%s: incomplete IRQ affinity (%s assigned to CPU2)\n' "$mac" "$assigned" >&2
+    exit 1
+fi
+printf '%s: assigned %s IRQ(s) to CPU2\n' "$mac" "$assigned"

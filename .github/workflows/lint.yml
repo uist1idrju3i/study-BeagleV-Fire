@@ -76,7 +76,12 @@ jobs:
           tar -xJf "$archive" -C "$HOME/.cache/ci-tools" shellcheck-v0.12.0/shellcheck
 
       - name: Run ShellCheck
-        run: '"$HOME/.cache/ci-tools/shellcheck-v0.12.0/shellcheck" scripts/kas-container'
+        run: |
+          "$HOME/.cache/ci-tools/shellcheck-v0.12.0/shellcheck" scripts/kas-container \
+            meta-beaglev-rt/recipes-core/network/files/bv-ethernet-irq
+
+      - name: Check RT configuration
+        run: python3 scripts/check-rt-config.py
 
   docs-lint:
     runs-on: ubuntu-26.04

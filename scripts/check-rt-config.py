@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+
+from configparser import ConfigParser
+from pathlib import Path
+from subprocess import run
+import sys
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parent.parent
+LAYER = ROOT / "meta-beaglev-rt"
+KERNEL = LAYER / "recipes-kernel/linux/files"
+NETWORK = LAYER / "recipes-core/network/files"
+RT = LAYER / "recipes-core/rt-config/files"
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def contains(path, *lines):
+    present = {line.strip() for line in path.read_text().splitlines()}
+    for line in lines:
+        require(line in present, f"{path.name}: missing {line!r}")
+
+
+def read_ini(path):
+    config = ConfigParser(interpolation=None)
+    with path.open() as source:
+        config.read_file(source)
+    return config
+
+
+def check_cpu_and_kernel():
+    contains(
+        KERNEL / "bv-rt.cfg",
+        *("CONFIG_" + symbol + "=y" for symbol in (
+            "EXPERT", "PREEMPT_RT", "HIGH_RES_TIMERS", "NO_HZ_FULL", "HZ_1000",
+            "RCU_NOCB_CPU", "CPUSETS", "GPIO_CDEV", "GPIO_POLARFIRE_SOC",
+            "MPFS_WATCHDOG", "RTC_CLASS", "RTC_DRV_POLARFIRE_SOC", "RTC_HCTOSYS",
+            "RTC_SYSTOHC", "CPU_FREQ_DEFAULT_GOV_PERFORMANCE", "CMDLINE_EXTEND",
+        )),
+        'CONFIG_RTC_HCTOSYS_DEVICE="rtc0"',
+        'CONFIG_CMDLINE="isolcpus=domain,managed_irq,3 irqaffinity=0-2 nohz_full=3 '
+        'rcu_nocbs=3 workqueue.unbound_cpus=0-2"',
+        *("# CONFIG_" + symbol + " is not set" for symbol in (
+            "CPU_IDLE", "SCHEDSTATS", "PROVE_LOCKING", "LOCK_STAT",
+            "DEBUG_PREEMPT", "DEBUG_ATOMIC_SLEEP", "FTRACE",
+        )),
+    )
+    contains(
+        KERNEL / "bv-peripherals.cfg",
+        *("CONFIG_" + symbol + "=y" for symbol in (
+            "MMC_SPI", "SPI_MICROCHIP_CORE_SPI", "SPI_MICROCHIP_CORE_QSPI",
+            "MTD_SPI_NOR", "EEPROM_AT24", "IIO", "PCI", "PCI_MSI",
+            "PCIE_MICROCHIP_HOST", "UIO", "UIO_PDRV_GENIRQ",
+            "MEDIA_SUPPORT", "IPV6",
+        )),
+        "# CONFIG_CAN is not set",
+    )
+    contains(KERNEL / "bv-hardening.cfg", "CONFIG_NF_TABLES_INET=y", "CONFIG_NFT_CT=y")
+    for fragment in KERNEL.glob("*.cfg"):
+        contents = fragment.read_text().splitlines()
+        require("# CONFIG_IPV6 is not set" not in contents and "CONFIG_IPV6=n" not in contents,
+                f"{fragment.name}: IPv6 is disabled")
+
+    for name, cpus in (("20-housekeeping.conf", "0-2"), ("rt.slice", "3")):
+        require(read_ini(RT / name)["Slice"]["AllowedCPUs"] == cpus, f"{name}: wrong CPU set")
+    contains(RT / "91-bv-rt.conf", "kernel.sched_rt_runtime_us = -1")
+    contains(RT / "20-bv-irqbalance.conf", "Environment=IRQBALANCE_BANNED_CPULIST=2,3", "CPUAffinity=0-1")
+
+
+def check_network():
+    net = read_ini(NETWORK / "10-bv-ethernet.network")
+    require(net["Match"]["Driver"] == "macb", "networkd: expected MACB driver")
+    require(net["Network"]["DHCP"] == "yes" and net["Network"].getboolean("IPv6AcceptRA"),
+            "networkd: DHCP or IPv6 RA is disabled")
+    for section in ("DHCPv4", "DHCPv6", "IPv6AcceptRA"):
+        require(not net[section].getboolean("UseDNS"), f"{section}: peer DNS is enabled")
+        if section.startswith("DHCP"):
+            require(not net[section].getboolean("UseNTP"), f"{section}: peer NTP is enabled")
+
+    contains(
+        NETWORK / "unbound.conf",
+        "interface: 127.0.0.1", "interface: ::1", "name: \".\"",
+        "forward-first: no", "forward-tls-upstream: yes", "harden-dnssec-stripped: yes",
+        'tls-cert-bundle: "/etc/ssl/certs/ca-certificates.crt"',
+    )
+    unbound = (NETWORK / "unbound.conf").read_text().splitlines()
+    require({line.strip() for line in unbound if line.lstrip().startswith("interface:")} ==
+            {"interface: 127.0.0.1", "interface: ::1"}, "Unbound: non-loopback listener")
+    expected = {
+        f"forward-addr: {ip}@853#{host}"
+        for host, ips in (
+            ("cloudflare-dns.com", ("1.1.1.1", "1.0.0.1", "2606:4700:4700::1111")),
+            ("dns.quad9.net", ("9.9.9.9", "149.112.112.112", "2620:fe::fe")),
+        )
+        for ip in ips
+    }
+    require({line.strip() for line in unbound if line.lstrip().startswith("forward-addr:")} == expected,
+            "Unbound: unexpected DoT forwarder")
+    require(sum(line.lstrip().startswith("trust-anchor:") for line in unbound) >= 1,
+            "Unbound: DNSSEC trust anchor is missing")
+    contains(NETWORK / "90-bv-resolved.conf", "DNS=127.0.0.1 ::1", "FallbackDNS=")
+
+    chrony = [line.split() for line in (NETWORK / "chrony.conf").read_text().splitlines()
+              if line.strip() and not line.lstrip().startswith("#")]
+    sources = [line for line in chrony if line[0] in ("server", "pool", "peer")]
+    require(
+        len(sources) == 4 and all(line[0] == "server" and "nts" in line[2:] for line in sources)
+        and {line[1] for line in sources} ==
+        {"time.cloudflare.com", "nts.netnod.se", "ptbtime1.ptb.de", "ntppool1.time.nl"},
+        "chrony: missing NTS source or unexpected fallback",
+    )
+    require(["minsources", "3"] in chrony and ["port", "0"] in chrony
+            and all(line[0] not in ("include", "confdir", "sourcedir", "nocerttimecheck") for line in chrony),
+            "chrony: expected quorum 3, client-only operation and certificate time checks")
+
+    firewall = NETWORK / "bv-firewall.nft"
+    contains(
+        firewall, "table inet bv_firewall {",
+        *(f"type filter hook {hook} priority filter; policy drop;" for hook in ("input", "forward", "output")),
+        "tcp dport 22 accept", "icmp type { 3, 11, 12 } accept", "icmpv6 type { 1, 2, 3, 4 } accept",
+        "ip6 hoplimit 255 icmpv6 type { 133, 134, 135, 136 } accept",
+        "meta nfproto ipv4 udp sport 67 udp dport 68 accept", "meta nfproto ipv4 udp sport 68 udp dport 67 accept",
+        "meta nfproto ipv6 udp sport 547 udp dport 546 accept",
+        "meta nfproto ipv6 udp sport 546 udp dport 547 accept",
+        "tcp dport { 443, 853, 4460 } accept", "udp dport 123 accept", "udp dport 53 drop", "tcp dport 53 drop",
+    )
+    output = firewall.read_text().split("chain output {", 1)[1]
+    require(output.index("tcp dport 53 drop") < output.index("ct state established,related accept")
+            and output.index("udp dport 53 drop") < output.index("ct state established,related accept"),
+            "nftables: plaintext DNS must be dropped before accepting established traffic")
+
+    ssh = NETWORK / "90-bv-hardening.conf"
+    contains(
+        ssh, "AllowUsers beagle-admin", "PermitRootLogin no", "PasswordAuthentication no",
+        "KbdInteractiveAuthentication no", "PubkeyAuthentication yes", "AuthenticationMethods publickey",
+        "HostKeyAlgorithms ecdsa-sha2-nistp521", "PubkeyAcceptedAlgorithms ecdsa-sha2-nistp521",
+        "Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com",
+        "MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com",
+        "KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com",
+    )
+    require("ed25519" not in ssh.read_text().lower(), "sshd: Ed25519 is enabled")
+
+
+def check_irq():
+    mac = "20110000.ethernet"
+    script = NETWORK / "bv-ethernet-irq"
+    with TemporaryDirectory() as fixture:
+        root = Path(fixture)
+        sysfs, proc = root / "sys", root / "proc/irq"
+        interrupts = sysfs / "bus/platform/devices" / mac / "of_node/interrupts"
+        interrupts.parent.mkdir(parents=True)
+        command = [script, "pin", mac, sysfs, proc]
+
+        result = run(command, capture_output=True, text=True)
+        require(result.returncode == 1 and "cannot read MAC" in result.stderr,
+                "IRQ helper: missing device tree property must fail")
+
+        interrupts.write_bytes(b"".join(number.to_bytes(4, "big") for number in (64, 65, 66)))
+        for irq, line, chip, actions in (
+            (14, 64, "SiFive PLIC", "eth0"),
+            (20, 65, "SiFive PLIC", "eth0"),
+            (21, 44, "SiFive PLIC", "unrelated"),
+            (22, 64, "Other chip", "unrelated"),
+            (23, 66, "SiFive PLIC", ""),
+        ):
+            irq_dir = sysfs / "kernel/irq" / str(irq)
+            irq_dir.mkdir(parents=True)
+            (irq_dir / "hwirq").write_text(f"{line}\n")
+            (irq_dir / "chip_name").write_text(f"{chip}\n")
+            (irq_dir / "actions").write_text(f"{actions}\n")
+            affinity = proc / str(irq) / "smp_affinity_list"
+            affinity.parent.mkdir(parents=True)
+            affinity.write_text("0-2\n")
+
+        result = run(command, capture_output=True, text=True)
+        require(result.returncode == 0 and "assigned 2 IRQ(s)" in result.stdout,
+                f"IRQ helper: expected two pinned IRQs, got {result.stderr.strip()}")
+        for irq in (14, 20, 21, 22, 23):
+            value = (proc / str(irq) / "smp_affinity_list").read_text().strip()
+            require(value == ("2" if irq in (14, 20) else "0-2"), f"IRQ {irq}: wrong affinity")
+
+        (sysfs / "kernel/irq/20/actions").write_text("eth0,unrelated\n")
+        (proc / "20/smp_affinity_list").write_text("0-2\n")
+        result = run(command, capture_output=True, text=True)
+        require(result.returncode == 1 and "IRQ 20 is shared" in result.stderr
+                and (proc / "20/smp_affinity_list").read_text().strip() == "0-2",
+                "IRQ helper: shared IRQ must fail without changing affinity")
+
+
+def check_kas():
+    kas = ROOT / "kas"
+    for variant, image in (("dev", "beaglev-rt-image-dev"), ("release", "beaglev-rt-image")):
+        contains(kas / f"beaglev-fire-rt-{variant}.yml", "target: " + image,
+                 "- kas/product/beaglev-fire-rt.yml", 'TMPDIR = "${TOPDIR}/tmp-rt-' + variant + '"')
+    require(
+        (kas / "product/beaglev-fire-rt.lock.yml").read_bytes() ==
+        (kas / "beaglev-fire.lock.yml").read_bytes(),
+        "kas: RT and official commits differ",
+    )
+
+
+if __name__ == "__main__":
+    try:
+        check_cpu_and_kernel()
+        check_network()
+        check_irq()
+        check_kas()
+    except (OSError, ValueError, KeyError) as error:
+        sys.exit(f"RT config: {error}")
+    print("RT config: kernel, CPU isolation, network, IRQ and kas checks passed")

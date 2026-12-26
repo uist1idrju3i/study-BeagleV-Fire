@@ -1,0 +1,21 @@
+[Unit]
+Description=BeagleV-Fire dual-stack firewall
+DefaultDependencies=no
+Wants=network-pre.target
+After=local-fs.target
+Before=network-pre.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=@SBINDIR@/nft -f @SYSCONFDIR@/bv-firewall.nft
+ExecReload=@SBINDIR@/nft -f @SYSCONFDIR@/bv-firewall.nft
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_NETLINK AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,19 @@
+[Unit]
+Description=Balance BeagleV-Fire housekeeping interrupts
+ConditionVirtualization=!container
+
+[Service]
+ExecStart=@SBINDIR@/irqbalance --foreground --policyscript=@LIBEXECDIR@/bv-ethernet-irq
+Restart=on-failure
+RuntimeDirectory=irqbalance
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadOnlyPaths=/sys /proc/sys
+ReadWritePaths=/proc/irq
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

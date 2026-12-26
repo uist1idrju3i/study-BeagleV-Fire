@@ -1,0 +1,10 @@
+header:
+  version: 20
+  includes:
+    - kas/product/beaglev-fire-rt.yml
+
+target: beaglev-rt-image-dev
+
+local_conf_header:
+  build-directory: |
+    TMPDIR = "${TOPDIR}/tmp-rt-dev"

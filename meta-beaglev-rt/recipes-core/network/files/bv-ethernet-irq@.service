@@ -1,0 +1,16 @@
+[Unit]
+Description=Pin BeagleV-Fire Ethernet interrupts for %I
+Before=systemd-networkd.service
+
+[Service]
+Type=oneshot
+ExecStart=@LIBEXECDIR@/bv-ethernet-irq pin %I /sys /proc/irq
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadOnlyPaths=/sys /proc/sys
+ReadWritePaths=/proc/irq
+CapabilityBoundingSet=
