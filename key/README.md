@@ -27,3 +27,32 @@ keyUsage=critical,digitalSignature
 extendedKeyUsage=codeSigning
 EOF
 ```
+
+## 開発用バンドルを非対話でビルドする
+
+BitBake の `do_bundle` にはパスフレーズを入力する端末がありません。保管用の暗号化鍵を `RAUC_KEY_FILE` に直接指定せず、ビルド開始前に開発用署名鍵だけを復号します。復号先には RAM 上の作業ディレクトリを使い、終了時に削除してください。CA の秘密鍵はコンテナに渡しません。
+
+次の例は Linux ホストで実行します。`openssl pkey` がパスフレーズを尋ねるのは BitBake の起動前だけです。
+
+```sh
+(
+  set -eu
+  umask 077
+  BV_SIGNING_DIR=$(mktemp -d /dev/shm/bv-signing.XXXXXX)
+  trap 'rm -rf -- "$BV_SIGNING_DIR"' EXIT
+  trap 'exit 1' HUP INT TERM
+  openssl pkey -in key/dev-rauc.key.pem -out "$BV_SIGNING_DIR/signer.key.pem"
+  install -m 0644 key/dev-ca.cert.pem "$BV_SIGNING_DIR/keyring.pem"
+  install -m 0644 key/dev-rauc.cert.pem "$BV_SIGNING_DIR/signer.cert.pem"
+  printf '%s\n' \
+    'BV_RAUC_KEYRING_URI = "file:///run/bv-signing/keyring.pem"' \
+    'RAUC_CERT_FILE = "/run/bv-signing/signer.cert.pem"' \
+    'RAUC_KEY_FILE = "/run/bv-signing/signer.key.pem"' \
+    > "$BV_SIGNING_DIR/bv-local.conf"
+  ./scripts/kas-container --runtime-args "-v ${BV_SIGNING_DIR}:/run/bv-signing:ro" \
+    shell kas/beaglev-fire-rt-dev.yml \
+    -c 'bitbake -R /run/bv-signing/bv-local.conf beaglev-rt-bundle'
+)
+```
+
+この方法は開発用の署名鍵だけが対象です。リリース・SGL の署名鍵や CA の秘密鍵には使わないでください。パスフレーズを kas や BitBake の設定、コマンド引数、ログに残さないでください。
