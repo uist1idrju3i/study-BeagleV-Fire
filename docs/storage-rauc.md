@@ -24,6 +24,8 @@ RAUC_KEY_FILE = "/run/bv-signing/signer.key.pem"
 
 リリース用は `kas/beaglev-fire-rt-release.yml` と `beaglev-rt-image` を指定します。更新互換名は開発用が `beaglev-fire-rt-dev`、リリース用が `beaglev-fire-rt` です。
 
+Space Grade Linux 版は `kas/beaglev-fire-rt-sgl.yml` と `beaglev-rt-image-sgl` を指定します。更新互換名は `beaglev-fire-rt-sgl` です。基盤のコンパイル保護と SPDX 出力に加え、カーネル監査と `auditd` を有効にします。宇宙用途の認証や適合性を保証するものではありません。
+
 ## 初期書込み
 
 対象 eMMC をルートディスクやスワップとして使っていない Linux から実行します。カーネルがネイティブ eMMC と判別できる `/dev/mmcblkN` のみを受け付けます。USB マスストレージや DFU はこのスクリプトの対象外です。`lsblk`、`sfdisk`、`sgdisk`、`bmaptool`、`blkdiscard` を用意し、対象の自動マウントを停止してください。

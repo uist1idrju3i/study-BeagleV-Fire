@@ -10,6 +10,7 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror -pthread -I "$root/scripts/rt-led-shim" \
     "$root/scripts/rt-led-test-shim.c" \
     -Wl,--wrap=clock_gettime,--wrap=clock_nanosleep,--wrap=mlockall,--wrap=glob,--wrap=globfree \
     -Wl,--wrap=pthread_attr_setschedpolicy,--wrap=pthread_attr_setschedparam,--wrap=pthread_attr_setinheritsched \
+    -Wl,--wrap=fsync \
     -o "$work/beaglev-rt-led"
 
 python3 - "$work" <<'PY'
@@ -94,6 +95,22 @@ assert "Usage:" in log
 _, log = launch("missing-chip", "--chip", "/dev/missing", exit_code=1)
 assert "/dev/missing" in log
 print("RT LED: invalid options, missing chip, GPIO error, and empty telemetry passed")
+
+for chip, env in (("/dev/gpiochip1", {}), ("/dev/gpiochip9", {"BV_LED_WRONG_OFFSET": "1"})):
+    output, log = launch("wrong-chip", "--chip", chip, "--iterations", "1", env=env, exit_code=1)
+    assert chip in log and not states(log) and not list(output.iterdir()), log
+print("RT LED: explicit chips with missing or misplaced LED lines were rejected")
+
+output, _ = launch("export", "--iterations", "1")
+previous = {p.name: p.read_bytes() for p in output.iterdir()}
+for failure in ("1", "2"):
+    output, log = launch("export", "--iterations", "3", env={"BV_LED_FAIL_FSYNC": failure}, exit_code=1)
+    assert "export samples.csv and histogram.csv" in log
+    assert {p.name: p.read_bytes() for p in output.iterdir()} == previous
+output, _ = launch("export", "--iterations", "3")
+samples, bins = read_csv(output)
+assert len(samples) == sum(bins) == 3
+print("RT LED: failure staging either CSV preserves both previous files")
 
 for signo in (signal.SIGINT, signal.SIGTERM):
     output = work / signo.name
