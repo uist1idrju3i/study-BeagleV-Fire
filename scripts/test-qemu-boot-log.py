@@ -29,6 +29,20 @@ class BootLogTest(unittest.TestCase):
         self.assertIn("RAUC mark-good not confirmed", result.stderr)
         self.assertEqual(self.run_log(None).returncode, 2)
 
+    def test_successful_boot_does_not_confirm_restart(self):
+        for banner in ("<6>[    0.001] Linux version 6.18", "Booting Linux on hart 1",
+                       "\x1b[32mOpenSBI v1.7\x1b[0m"):
+            with self.subTest(banner=banner):
+                result = self.run_log("BV_RAUC_MARK_GOOD result=ok\n" + banner +
+                                      "\nsystemd[1]: Starting RAUC health check\n")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("QEMU boot log:2: RAUC mark-good not confirmed", result.stderr)
+
+    def test_restart_can_confirm_its_own_boot(self):
+        result = self.run_log("BV_RAUC_MARK_GOOD result=ok\nOpenSBI v1.7\nBooting Linux\n"
+                              "<6>[    0.001] Linux version\nBV_RAUC_MARK_GOOD result=ok\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_warn_error_failed_unit_cycle_and_rauc_failure(self):
         result = self.run_log(
             "<4>[    1.001] warning\n[    2.000] <3> error\n[    2.001] WARNING: driver\n"

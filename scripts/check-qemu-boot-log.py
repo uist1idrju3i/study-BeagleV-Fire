@@ -12,6 +12,7 @@ KERNEL = re.compile(
     r"(?:<(\d+)>\s*)?(.*)$", re.I,
 )
 KERNEL_WARNING = re.compile(r"^(?:warn(?:ing)?|err(?:or)?|BUG|Oops|Kernel panic)\b", re.I)
+BOOT_START = re.compile(r"^(?:Linux version|Booting Linux|OpenSBI)\b", re.I)
 CYCLE = re.compile(r"ordering cycle|cyclic ordering dependency|transaction order is cyclic", re.I)
 FAILED_UNIT = re.compile(
     r"\[\s*FAILED\s*\]|systemd\[\d+\]:.*(?:Failed to (?:start|mount)|"
@@ -23,10 +24,15 @@ RAUC = re.compile(r"\bBV_RAUC_MARK_GOOD result=(ok|failed)\b")
 def inspect_log(content):
     issues = []
     confirmed = False
+    boot_line = 0
     for number, raw in enumerate(content.splitlines(), 1):
         line = ANSI.sub("", raw).strip()
         if not line:
             continue
+        priority, inner_priority, message = KERNEL.fullmatch(line).groups()
+        if BOOT_START.match(message):
+            confirmed = False
+            boot_line = number
         result = RAUC.search(line)
         if result:
             confirmed |= result[1] == "ok"
@@ -36,14 +42,13 @@ def inspect_log(content):
             issues.append((number, "systemd ordering cycle", line))
         if FAILED_UNIT.search(line):
             issues.append((number, "failed unit", line))
-        priority, inner_priority, message = KERNEL.fullmatch(line).groups()
         severity = priority or inner_priority
         if (severity is not None and int(severity) % 8 <= 4) or (
             (line.startswith("[") or line.lower().startswith("kernel:")) and KERNEL_WARNING.match(message)
         ):
             issues.append((number, "kernel error or warning", line))
     if not confirmed:
-        issues.append((0, "RAUC mark-good not confirmed", ""))
+        issues.append((boot_line, "RAUC mark-good not confirmed", ""))
     return issues
 
 
