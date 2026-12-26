@@ -1,0 +1,47 @@
+# eMMC 初期書込みと RAUC 更新
+
+RT イメージの格納先は BeagleV-Fire の 16 GB eMMC です。HSS が eMMC 上の U-Boot ペイロードを読み込み、U-Boot が冗長環境の起動順と残り回数を参照して A または B の FIT を起動します。各スロットの FIT に対応する dm-verity ルートハッシュがあり、initramfs は検証済みの SquashFS だけをマウントします。
+
+A/B で共有する `/data` は Btrfs です。永続化する RAUC の状態は `/data/rauc` に置きます。ジャーナルは RAM に最大 32 MiB、圧縮スワップは 512 MiB の zram です。最後のパーティションとバックアップ GPT の間は 512 MiB 以上を未割当てのまま残します。
+
+## ビルドと署名
+
+開発用とリリース用の CA・署名鍵を分けます。署名鍵は Git や対象イメージに含めません。以下は開発用の例です。ビルドに使うローカルディレクトリには、公開 CA の `keyring.pem`、署名証明書の `signer.cert.pem`、署名用の `signer.key.pem` と、次の `bv-local.conf` を用意します。
+
+```bitbake
+BV_RAUC_KEYRING_URI = "file:///run/bv-signing/keyring.pem"
+RAUC_CERT_FILE = "/run/bv-signing/signer.cert.pem"
+RAUC_KEY_FILE = "/run/bv-signing/signer.key.pem"
+```
+
+`BV_SIGNING_DIR` にそのディレクトリの絶対パスを設定し、読み取り専用でコンテナに渡します。
+
+```sh
+./scripts/kas-container --runtime-args "-v ${BV_SIGNING_DIR}:/run/bv-signing:ro" \
+  shell kas/beaglev-fire-rt-dev.yml \
+  -c 'bitbake -R /run/bv-signing/bv-local.conf beaglev-rt-image-dev beaglev-rt-bundle'
+```
+
+リリース用は `kas/beaglev-fire-rt-release.yml` と `beaglev-rt-image` を指定します。更新互換名は開発用が `beaglev-fire-rt-dev`、リリース用が `beaglev-fire-rt` です。
+
+## 初期書込み
+
+対象 eMMC をルートディスクやスワップとして使っていない Linux から実行します。カーネルがネイティブ eMMC と判別できる `/dev/mmcblkN` のみを受け付けます。USB マスストレージや DFU はこのスクリプトの対象外です。`lsblk`、`sfdisk`、`sgdisk`、`bmaptool`、`blkdiscard` を用意し、対象の自動マウントを停止してください。
+
+```sh
+sudo ./scripts/bv-emmc-provision --device /dev/mmcblk0 --image factory.wic --bmap factory.wic.bmap
+```
+
+上記は検査のみです。表示された対象デバイスを確認し、同じコマンドに `--erase` を加えると既存の内容を上書きします。信頼できる同一ビルドの `.wic` と `.wic.bmap` を使ってください。完了後にバックアップ GPT を eMMC の末尾へ移し、未割当て領域を discard します。これは安全なデータ消去を保証する操作ではありません。
+
+## 更新と起動確認
+
+```sh
+rauc status
+rauc install https://updates.example.org/beaglev-rt-bundle.raucb
+rauc install /data/updates/beaglev-rt-bundle.raucb
+```
+
+オンライン配布には有効な TLS 証明書と HTTP Range リクエストに対応する HTTPS サーバーが必要です。オンラインとオフラインのどちらも、RAUC は署名を検証して非稼働スロットの FIT・ルートファイルシステム・ハッシュツリーを更新します。更新後に再起動し、`rauc status` で起動スロットを確認します。
+
+dm-verity は信頼済みのルートハッシュに対してルートファイルシステムを検証します。この構成は FIT 自体を認証するセキュアブートを設定しないため、ブート媒体を直接書き換える攻撃への保護は含みません。実機では初期起動、更新後の切替え、起動に失敗した場合の切戻しを別々に確認してください。

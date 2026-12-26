@@ -1,0 +1,65 @@
+#!/bin/sh
+set -eu
+
+fail() {
+    echo "BeagleV-Fire verity boot: $*" >&2
+    reboot -f
+    exit 1
+}
+
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+mount -t proc proc /proc || fail "cannot mount proc"
+mount -t sysfs sysfs /sys || fail "cannot mount sysfs"
+mount -t devtmpfs devtmpfs /dev || fail "cannot mount devtmpfs"
+mount -o rprivate none / || fail "cannot make initramfs mounts private"
+
+root=''
+hash=''
+digest=''
+set -f
+# The kernel command line consists of whitespace-separated boot arguments.
+# shellcheck disable=SC2046
+set -- $(cat /proc/cmdline)
+set +f
+for arg do
+    case "$arg" in
+        bv.root=*) root=${arg#*=} ;;
+        bv.hash=*) hash=${arg#*=} ;;
+        bv.roothash=*) digest=${arg#*=} ;;
+    esac
+done
+case $digest in
+    ''|*[!0-9a-f]*) fail "invalid root hash" ;;
+esac
+[ "${#digest}" -eq 64 ] && [ -n "$root" ] && [ -n "$hash" ] && [ "$root" != "$hash" ] ||
+    fail "missing slot parameters"
+
+tries=0
+while :; do
+    rootdev=$(blkid -c /dev/null -t "PARTUUID=$root" -o device) || rootdev=
+    hashdev=$(blkid -c /dev/null -t "PARTUUID=$hash" -o device) || hashdev=
+    if [ -b "$rootdev" ] && [ -b "$hashdev" ]; then
+        break
+    fi
+    [ "$tries" -lt 20 ] || fail "slot partitions not found"
+    tries=$((tries + 1))
+    sleep 1
+done
+
+veritysetup open "$rootdev" bv-root "$hashdev" "$digest" --restart-on-corruption ||
+    fail "cannot open verified root"
+mapped=
+for name in /sys/block/dm-*/dm/name; do
+    if [ -r "$name" ] && [ "$(cat "$name")" = bv-root ]; then
+        device_dir=${name%/dm/name}
+        mapped=/dev/${device_dir##*/}
+        break
+    fi
+done
+[ -b "$mapped" ] || fail "verified block device not found"
+mkdir -p /newroot
+mount -t squashfs -o ro "$mapped" /newroot || fail "cannot mount verified root"
+for fs in proc sys dev; do
+    mount -o move "/$fs" "/newroot/$fs" || fail "cannot move $fs"
+done
+exec switch_root /newroot /sbin/init

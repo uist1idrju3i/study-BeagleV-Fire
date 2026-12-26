@@ -10,3 +10,5 @@ overrides:
       commit: 420222862f5a6d95023b8f5f3b7e1808b2264ef9
     meta-mchp:
       commit: 8ce4faa4a9c4a995672d3ff2bab6533ff6ceae02
+    meta-rauc:
+      commit: 38da0e5866a953e664001ba90b5edad68d68cd5d

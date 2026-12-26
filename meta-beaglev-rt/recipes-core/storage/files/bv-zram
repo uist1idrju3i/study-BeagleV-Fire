@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+
+case "$1" in
+    start)
+        if [ "$(cat /sys/block/zram0/disksize)" -eq 0 ]; then
+            printf '%s\n' lz4 > /sys/block/zram0/comp_algorithm
+            printf '%s\n' 536870912 > /sys/block/zram0/disksize
+        fi
+        if ! mkswap /dev/zram0 || ! swapon -p 100 /dev/zram0; then
+            printf '1\n' > /sys/block/zram0/reset
+            exit 1
+        fi
+        ;;
+    stop)
+        swapoff /dev/zram0
+        printf '1\n' > /sys/block/zram0/reset
+        ;;
+    *) exit 2 ;;
+esac

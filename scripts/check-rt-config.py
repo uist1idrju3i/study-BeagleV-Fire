@@ -52,7 +52,7 @@ def check_cpu_and_kernel():
         KERNEL / "bv-peripherals.cfg",
         *("CONFIG_" + symbol + "=y" for symbol in (
             "MMC_SPI", "SPI_MICROCHIP_CORE_SPI", "SPI_MICROCHIP_CORE_QSPI",
-            "MTD_SPI_NOR", "EEPROM_AT24", "IIO", "PCI", "PCI_MSI",
+            "MTD_SPI_NOR", "EEPROM_AT24", "IIO", "MCP3564", "PCI", "PCI_MSI",
             "PCIE_MICROCHIP_HOST", "UIO", "UIO_PDRV_GENIRQ",
             "MEDIA_SUPPORT", "IPV6",
         )),
@@ -122,12 +122,16 @@ def check_network():
         *(f"type filter hook {hook} priority filter; policy drop;" for hook in ("input", "forward", "output")),
         "tcp dport 22 accept", "icmp type { 3, 11, 12 } accept", "icmpv6 type { 1, 2, 3, 4 } accept",
         "ip6 hoplimit 255 icmpv6 type { 133, 134, 135, 136 } accept",
+        "ip6 hoplimit 1 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept",
         "meta nfproto ipv4 udp sport 67 udp dport 68 accept", "meta nfproto ipv4 udp sport 68 udp dport 67 accept",
         "meta nfproto ipv6 udp sport 547 udp dport 546 accept",
         "meta nfproto ipv6 udp sport 546 udp dport 547 accept",
         "tcp dport { 443, 853, 4460 } accept", "udp dport 123 accept", "udp dport 53 drop", "tcp dport 53 drop",
     )
     output = firewall.read_text().split("chain output {", 1)[1]
+    incoming = firewall.read_text().split("chain input {", 1)[1].split("chain forward", 1)[0]
+    require(all("mld2-listener-report } accept" in chain.split("ct state invalid drop", 1)[0]
+                for chain in (incoming, output)), "nftables: allow MLD before conntrack drops in both directions")
     require(output.index("tcp dport 53 drop") < output.index("ct state established,related accept")
             and output.index("udp dport 53 drop") < output.index("ct state established,related accept"),
             "nftables: plaintext DNS must be dropped before accepting established traffic")
@@ -195,11 +199,9 @@ def check_kas():
     for variant, image in (("dev", "beaglev-rt-image-dev"), ("release", "beaglev-rt-image")):
         contains(kas / f"beaglev-fire-rt-{variant}.yml", "target: " + image,
                  "- kas/product/beaglev-fire-rt.yml", 'TMPDIR = "${TOPDIR}/tmp-rt-' + variant + '"')
-    require(
-        (kas / "product/beaglev-fire-rt.lock.yml").read_bytes() ==
-        (kas / "beaglev-fire.lock.yml").read_bytes(),
-        "kas: RT and official commits differ",
-    )
+    official = (kas / "beaglev-fire.lock.yml").read_text().splitlines()
+    rt = (kas / "product/beaglev-fire-rt.lock.yml").read_text().splitlines()
+    require(rt[:len(official)] == official, "kas: RT and official base commits differ")
 
 
 if __name__ == "__main__":

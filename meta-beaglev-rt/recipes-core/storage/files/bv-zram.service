@@ -1,0 +1,11 @@
+[Unit]
+Description=BeagleV-Fire 512 MiB compressed swap
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=@LIBEXECDIR@/bv-zram start
+ExecStop=@LIBEXECDIR@/bv-zram stop
+
+[Install]
+WantedBy=multi-user.target
