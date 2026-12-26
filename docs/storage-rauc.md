@@ -2,7 +2,7 @@
 
 RT イメージの格納先は BeagleV-Fire の 16 GB eMMC です。HSS が eMMC 上の U-Boot ペイロードを読み込み、U-Boot が冗長環境の起動順と残り回数を参照して A または B の FIT を起動します。各スロットの FIT に対応する dm-verity ルートハッシュがあり、initramfs は検証済みの SquashFS だけをマウントします。
 
-A/B で共有する `/data` は Btrfs です。永続化する RAUC の状態は `/data/rauc` に置きます。ジャーナルは RAM に最大 32 MiB、圧縮スワップは 512 MiB の zram です。最後のパーティションとバックアップ GPT の間は 512 MiB 以上を未割当てのまま残します。
+A/B で共有する `/data` は Btrfs です。RAUC の状態は `/data/rauc` に保存します。起動初期のジャーナルは RAM に記録し、`/data` のマウント後に `/data/journal` へ移します。ジャーナルの容量設定は RAM が 32 MiB、永続側が 128 MiB です。永続側は圧縮し、同期間隔を 30 秒に設定します。圧縮スワップは 512 MiB の zram です。最後のパーティションとバックアップ GPT の間は 512 MiB 以上を未割当てのまま残します。
 
 ## ビルドと署名
 
@@ -44,6 +44,18 @@ rauc install https://updates.example.org/beaglev-rt-bundle.raucb
 rauc install /data/updates/beaglev-rt-bundle.raucb
 ```
 
-オンライン配布には有効な TLS 証明書と HTTP Range リクエストに対応する HTTPS サーバーが必要です。オンラインとオフラインのどちらも、RAUC は署名を検証して非稼働スロットの FIT・ルートファイルシステム・ハッシュツリーを更新します。更新後に再起動し、`rauc status` で起動スロットを確認します。
+オンライン配布には有効な TLS 証明書と HTTP Range リクエストに対応する HTTPS サーバーが必要です。オンラインとオフラインのどちらも、RAUC は署名を検証して非稼働スロットの FIT・ルートファイルシステム・ハッシュツリーを更新します。dm-verity の FEC（24 roots）は SquashFS とハッシュ領域を対象とし、訂正用のデータは SquashFS の直後に格納します。パーティション構成は変わりませんが、SquashFS と訂正用のデータの合計が 2 GiB のスロットに収まる必要があります。更新後に再起動し、`rauc status` で起動スロットを確認します。
+
+起動時は `bv-rauc-mark-good.service` が検証済み rootfs、`/data`、主要サービスを確認してからスロットを確定します。失敗時は `journalctl -u bv-rauc-mark-good.service` で失敗した検査を確認できます。`/data` の保守間隔は Btrfs scrub が月次、TRIM が週次です。
+
+## クラッシュログ
+
+カーネルのパニック時はウォームリブートを要求します。通常の再起動方式は変更していません。デバイスツリーは上位 DDR の `0x1050000000` から 1 MiB を ramoops 用に予約します。パニック・oops の記録、カーネルコンソール、`/dev/pmsg0` 経由のメッセージを保存する領域です。
+
+次の起動で `systemd-pstore.service` が `/sys/fs/pstore` の記録を `/data/pstore` に保存します。保存結果は管理者権限で `ls -l /data/pstore` と `journalctl -u systemd-pstore.service` を実行して確認できます。電源断や DDR の内容を消去するリセットでは記録が失われます。ウォッチドッグによるリセット後の保持も保証しません。
+
+## 起動ログの検査
+
+起動時の読み込み順を測定している場合は、BitBake の設定で `BV_SQUASHFS_SORT_FILE` に、ビルド環境から参照できる mksquashfs 用の並べ替えファイルの絶対パスを指定できます。未指定時は並べ替えません。QEMU や実機のシリアルログは `python3 scripts/check-qemu-boot-log.py boot.log` で検査できます。カーネルの数値ログレベルも検査するには、取得時にログレベルを出力する形式を使ってください。
 
 dm-verity は信頼済みのルートハッシュに対してルートファイルシステムを検証します。この構成は FIT 自体を認証するセキュアブートを設定しないため、ブート媒体を直接書き換える攻撃への保護は含みません。実機では初期起動、更新後の切替え、起動に失敗した場合の切戻しを別々に確認してください。

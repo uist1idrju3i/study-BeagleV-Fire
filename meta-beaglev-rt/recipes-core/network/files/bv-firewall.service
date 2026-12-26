@@ -15,6 +15,10 @@ CapabilityBoundingSet=CAP_NET_ADMIN
 NoNewPrivileges=yes
 ProtectHome=yes
 ProtectSystem=strict
+PrivateTmp=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+SystemCallFilter=@system-service
 RestrictAddressFamilies=AF_NETLINK AF_UNIX
 
 [Install]

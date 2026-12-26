@@ -1,0 +1,34 @@
+From: BeagleV-Fire RT <devnull@example.com>
+Subject: [PATCH] riscv: dts: beaglev-fire: reserve DDR for ramoops
+
+Use the upper cached DDR bank above the HSS staging buffer, outside
+the low 1 GiB DDR alias used by U-Boot.
+
+Upstream-Status: Inappropriate [product-specific memory reservation]
+
+diff --git a/arch/riscv/boot/dts/microchip/mpfs-beaglev-fire.dts b/arch/riscv/boot/dts/microchip/mpfs-beaglev-fire.dts
+--- a/arch/riscv/boot/dts/microchip/mpfs-beaglev-fire.dts
++++ b/arch/riscv/boot/dts/microchip/mpfs-beaglev-fire.dts
+@@ -79,6 +79,16 @@
+-			no-map;
+-		};
+-
+-		dma_non_cached_low: non-cached-low-buffer {
+-			compatible = "shared-dma-pool";
+-			size = <0x0 0x4000000>;
++			no-map;
++		};
++
++		ramoops@1050000000 {
++			compatible = "ramoops";
++			reg = <0x10 0x50000000 0x0 0x100000>;
++			no-map;
++			record-size = <0x40000>;
++			console-size = <0x40000>;
++			pmsg-size = <0x40000>;
++			ecc-size = <16>;
++		};
++
++		dma_non_cached_low: non-cached-low-buffer {
++			compatible = "shared-dma-pool";
++			size = <0x0 0x4000000>;

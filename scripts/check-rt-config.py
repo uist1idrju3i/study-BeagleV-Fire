@@ -42,7 +42,7 @@ def check_cpu_and_kernel():
         )),
         'CONFIG_RTC_HCTOSYS_DEVICE="rtc0"',
         'CONFIG_CMDLINE="isolcpus=domain,managed_irq,3 irqaffinity=0-2 nohz_full=3 '
-        'rcu_nocbs=3 workqueue.unbound_cpus=0-2"',
+        'rcu_nocbs=3 workqueue.unbound_cpus=0-2 reboot=panic_warm"',
         *("# CONFIG_" + symbol + " is not set" for symbol in (
             "CPU_IDLE", "SCHEDSTATS", "PROVE_LOCKING", "LOCK_STAT",
             "DEBUG_PREEMPT", "DEBUG_ATOMIC_SLEEP", "FTRACE",
@@ -120,7 +120,7 @@ def check_network():
     contains(
         firewall, "table inet bv_firewall {",
         *(f"type filter hook {hook} priority filter; policy drop;" for hook in ("input", "forward", "output")),
-        "tcp dport 22 accept", "icmp type { 3, 11, 12 } accept", "icmpv6 type { 1, 2, 3, 4 } accept",
+        "icmp type { 3, 11, 12 } accept", "icmpv6 type { 1, 2, 3, 4 } accept",
         "ip6 hoplimit 255 icmpv6 type { 133, 134, 135, 136 } accept",
         "ip6 hoplimit 1 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept",
         "meta nfproto ipv4 udp sport 67 udp dport 68 accept", "meta nfproto ipv4 udp sport 68 udp dport 67 accept",
@@ -130,6 +130,12 @@ def check_network():
     )
     output = firewall.read_text().split("chain output {", 1)[1]
     incoming = firewall.read_text().split("chain input {", 1)[1].split("chain forward", 1)[0]
+    ssh_rules = [line.strip() for line in incoming.splitlines() if "tcp dport 22" in line]
+    require(ssh_rules == [
+        "tcp dport 22 ct state new update @ssh_v4 { ip saddr limit rate 6/minute burst 10 packets } accept",
+        "tcp dport 22 ct state new update @ssh_v6 { ip6 saddr limit rate 6/minute burst 10 packets } accept",
+        "tcp dport 22 counter drop",
+    ], "nftables: expected per-source SSH limits for both address families")
     require(all("mld2-listener-report } accept" in chain.split("ct state invalid drop", 1)[0]
                 for chain in (incoming, output)), "nftables: allow MLD before conntrack drops in both directions")
     require(output.index("tcp dport 53 drop") < output.index("ct state established,related accept")
@@ -143,13 +149,18 @@ def check_network():
         "HostKeyAlgorithms ecdsa-sha2-nistp521", "PubkeyAcceptedAlgorithms ecdsa-sha2-nistp521",
         "Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com",
         "MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com",
-        "KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com",
+        "KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com",
+        "DisableForwarding yes", "AllowTcpForwarding no", "AllowAgentForwarding no",
+        "X11Forwarding no", "PermitTunnel no", "PermitUserEnvironment no", "PermitEmptyPasswords no",
+        "LoginGraceTime 20", "MaxAuthTries 3", "MaxStartups 10:30:100",
+        "PerSourceMaxStartups 3", "PerSourceNetBlockSize 32:128", "Subsystem sftp internal-sftp",
     )
     require("ed25519" not in ssh.read_text().lower(), "sshd: Ed25519 is enabled")
     openssh = NETWORK.parent / "openssh_%.bbappend"
     contains(openssh,
              'OPENSSH_HOST_KEY_DIR_READONLY_CONFIG = "/data/ssh"',
              '${D}${systemd_system_unitdir}/sshdgenkeys.service.d/10-bv-ssh-data.conf',
+             '${D}${systemd_system_unitdir}/sshd.socket.d/10-bv-ssh-limits.conf',
              '${D}${systemd_system_unitdir}/sshd@.service.d/10-bv-ssh-hostkeys.conf')
     require("sshd.socket.d/10-bv-ssh-hostkeys.conf" not in openssh.read_text(),
             "sshd: the listening socket must not require host key generation")
@@ -161,6 +172,9 @@ def check_network():
     connection = read_ini(NETWORK / "10-bv-ssh-hostkeys.conf")["Unit"]
     require(connection["Requires"] == connection["After"] == "sshdgenkeys.service",
             "sshd: connections must wait for successful host key generation")
+    limits = read_ini(NETWORK / "10-bv-ssh-limits.conf")["Socket"]
+    require(limits["MaxConnections"] == "10" and limits["MaxConnectionsPerSource"] == "3",
+            "sshd: the accepting socket must limit concurrent connections globally and per source")
 
 
 def check_irq():
@@ -211,12 +225,40 @@ def check_irq():
 
 def check_kas():
     kas = ROOT / "kas"
+    check_ramoops(kas / "product/beaglev-fire-rt.yml")
+    image = LAYER / "recipes-core/images/beaglev-rt-image.bb"
+    contains(image, 'NO_RECOMMENDATIONS = "1"',
+             'IMAGE_INSTALL:append = " libseccomp ncurses-terminfo-base"')
     for variant, image in (("dev", "beaglev-rt-image-dev"), ("release", "beaglev-rt-image")):
         contains(kas / f"beaglev-fire-rt-{variant}.yml", "target: " + image,
                  "- kas/product/beaglev-fire-rt.yml", 'TMPDIR = "${TOPDIR}/tmp-rt-' + variant + '"')
     official = (kas / "beaglev-fire.lock.yml").read_text().splitlines()
     rt = (kas / "product/beaglev-fire-rt.lock.yml").read_text().splitlines()
     require(rt[:len(official)] == official, "kas: RT and official base commits differ")
+
+
+def check_ramoops(product):
+    contains(KERNEL / "bv-hardening.cfg", *(
+        "CONFIG_" + symbol + "=y" for symbol in (
+            "PSTORE", "PSTORE_RAM", "PSTORE_CONSOLE", "PSTORE_PMSG", "PSTORE_COMPRESS",
+        )
+    ))
+    patch = "0001-riscv-dts-beaglev-fire-reserve-ramoops.patch"
+    contains(KERNEL.parent / "linux-mchp_%.bbappend", f'SRC_URI:append:beaglev-fire = " file://{patch}"')
+    dt = (KERNEL / patch).read_text().split('+\t\tramoops@1050000000 {\n', 1)
+    require(len(dt) == 2, "ramoops: missing board memory reservation")
+    node = {line[1:].strip() for line in dt[1].split('+\t\t};', 1)[0].splitlines()}
+    require({'compatible = "ramoops";', 'reg = <0x10 0x50000000 0x0 0x100000>;',
+             'no-map;', 'record-size = <0x40000>;', 'console-size = <0x40000>;',
+             'pmsg-size = <0x40000>;', 'ecc-size = <16>;'} <= node,
+            "ramoops: unexpected memory or record layout")
+    require(any(line.strip().startswith('PACKAGECONFIG:append:pn-systemd = "')
+                and "pstore" in line.split('"')[1].split() for line in product.read_text().splitlines()),
+            "ramoops: systemd-pstore is not enabled")
+    storage = LAYER / "recipes-core/storage/files"
+    contains(storage / "10-bv-pstore-data.conf", "RequiresMountsFor=/data", "StateDirectory=", "ExecStart=",
+             "ExecStartPre=@BASE_BINDIR@/mkdir -p -m 0700 /data/pstore",
+             "ExecStart=@SYSTEMD_LIBEXECDIR@/systemd-pstore /sys/fs/pstore /data/pstore")
 
 
 if __name__ == "__main__":

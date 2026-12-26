@@ -6,6 +6,17 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=@LIBEXECDIR@/bv-zram start
 ExecStop=@LIBEXECDIR@/bv-zram stop
+CapabilityBoundingSet=CAP_SYS_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ReadWritePaths=/sys/block/zram0
+DevicePolicy=closed
+DeviceAllow=/dev/zram0 rw
+SystemCallFilter=@system-service @swap
 
 [Install]
 WantedBy=multi-user.target

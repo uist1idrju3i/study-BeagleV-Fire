@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+
+fail()
+{
+    printf 'BV_RAUC_MARK_GOOD result=failed check=%s reason=%s\n' "$1" "$2" >&2
+    exit 1
+}
+
+root_device=$(findmnt -rn -o MAJ:MIN --mountpoint / --types squashfs --options ro) ||
+    fail rootfs expected_read_only_squashfs
+root_name=$(cat "/sys/dev/block/$root_device/dm/name") || fail rootfs expected_device_mapper
+[ "$root_name" = bv-root ] || fail rootfs unexpected_device_mapper
+findmnt -rne --mountpoint /data --source PARTLABEL=bv-data --types btrfs --options rw >/dev/null ||
+    fail data expected_writable_btrfs
+
+for service in rauc.service systemd-networkd.service unbound.service chronyd.service sshd.socket beaglev-rt-led.service; do
+    systemctl is-active --quiet "$service" || fail "$service" not_active
+done
+
+rauc status mark-good || fail rauc mark_good_command_failed
+printf 'BV_RAUC_MARK_GOOD result=ok\n'

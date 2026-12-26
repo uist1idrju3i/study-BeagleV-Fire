@@ -49,6 +49,40 @@ def check():
         cursor += size * MIB
     need(tuple(partitions) == LAYOUT, "Wic geometry differs from the provisioner")
     need(MIN_DISK - 33 * SECTOR - cursor >= MIN_TAIL, "Wic exhausts minimum eMMC tail")
+    slots = {name: size * MIB for name, _, size in partitions}
+    recipe = "\n".join(image)
+    init = (STORAGE / "files/bv-verity-init").read_text()
+    for letter in ("a", "b"):
+        need(f'truncate -s {slots[f"bv-verity-{letter}"]} "$base.verity.img"' in recipe,
+             "FEC must cover the entire hash partition")
+        need(f'-le {slots[f"bv-root-{letter}"]}' in recipe,
+             "SquashFS and FEC must fit the root partition")
+    need('--fec-device="$base.rootfs.img" --fec-offset="$fec_offset" --fec-roots=24' in recipe
+         and '--fec-device="$rootdev" --fec-offset="$fec_offset" --fec-roots=24' in init,
+         "image generation and initramfs must use matching FEC settings")
+
+    journal = ConfigParser()
+    data_mount = ConfigParser()
+    data_mount.read(STORAGE / "files/data.mount")
+    data = data_mount["Mount"]
+    need(data["What"] == "/dev/disk/by-partlabel/bv-data" and data["Where"] == "/data"
+         and 'blkid -c /dev/null -t PARTLABEL=bv-data -o device' in init
+         and f'mount -t {data["Type"]} -o {data["Options"]} "$datadev" /newroot/data' in init,
+         "initramfs must mount the same persistent data filesystem as systemd")
+    need(init.index(" /newroot/data ||") < init.index("\npersist_machine_id /newroot\n")
+         < init.index("\nexec switch_root /newroot /sbin/init"),
+         "verified boot must bind the persistent machine ID before switch_root")
+    journal.read(STORAGE / "files/10-bv-persistent.conf")
+    need(journal["Journal"]["Storage"] == "persistent"
+         and journal["Journal"]["SystemMaxUse"] == "128M"
+         and journal["Journal"]["RuntimeMaxUse"] == "32M"
+         and journal["Journal"].getboolean("Compress")
+         and journal["Journal"]["SyncIntervalSec"] == "30s", "unexpected journal policy")
+    flush = ConfigParser()
+    flush.read(STORAGE / "files/10-bv-journal-data.conf")
+    need(set(flush["Unit"]["RequiresMountsFor"].split()) >= {"/data", "/var/volatile"}
+         and "systemd-tmpfiles --create" in flush["Service"]["ExecStartPre"],
+         "journal flush must prepare its persistent path after the mounts")
 
     conf = ConfigParser()
     conf.read(RAUC / "files/system.conf")
@@ -63,6 +97,9 @@ def check():
     need(conf["system"]["bootloader"] == "uboot" and conf["system"]["bundle-formats"] == "verity"
          and conf["streaming"]["tls-ca"] == "/etc/ssl/certs/ca-certificates.crt",
          "missing RAUC U-Boot or streaming trust configuration")
+    need(conf["system"].getint("boot-attempts") == 3
+         and conf["system"].getint("boot-attempts-primary") == 3
+         and conf["system"].getboolean("activate-installed"), "inconsistent RAUC boot attempt policy")
 
     fwenv = (RAUC / "files/fw_env.config").read_text().splitlines()
     ub = LAYER / "recipes-bsp/u-boot/files/bv-ab-env.cfg"
@@ -86,4 +123,4 @@ if __name__ == "__main__":
             print("Storage layout: generated Wic GPT verified")
     except (OSError, KeyError, ValueError) as error:
         sys.exit(f"Storage layout: {error}")
-    print("Storage layout: GPT A/B, U-Boot env, RAUC, Btrfs, and >=512 MiB free tail passed")
+    print("Storage layout: GPT A/B, U-Boot env, RAUC, verity FEC, persistent journal, Btrfs, and >=512 MiB free tail passed")

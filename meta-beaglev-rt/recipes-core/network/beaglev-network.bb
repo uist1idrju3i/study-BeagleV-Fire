@@ -9,6 +9,9 @@ SRC_URI = " \
     file://bv-ethernet-irq@.service \
     file://bv-firewall.nft \
     file://bv-firewall.service \
+    file://bv-network-drops \
+    file://bv-network-drops.service \
+    file://bv-network-drops.timer \
     file://10-bv-firewall.conf \
     file://90-bv-resolved.conf \
     file://90-bv-hardening.conf \
@@ -17,7 +20,7 @@ SRC_URI = " \
 inherit allarch systemd
 
 RDEPENDS:${PN} = "systemd-networkd nftables unbound chrony openssh-sshd"
-SYSTEMD_SERVICE:${PN} = "bv-firewall.service"
+SYSTEMD_SERVICE:${PN} = "bv-firewall.service bv-network-drops.timer"
 
 do_install() {
     install -D -m 0644 ${UNPACKDIR}/10-bv-ethernet.network \
@@ -25,6 +28,7 @@ do_install() {
     install -D -m 0644 ${UNPACKDIR}/70-bv-ethernet-irq.rules \
         ${D}${nonarch_base_libdir}/udev/rules.d/70-bv-ethernet-irq.rules
     install -D -m 0755 ${UNPACKDIR}/bv-ethernet-irq ${D}${libexecdir}/bv-ethernet-irq
+    install -m 0755 ${UNPACKDIR}/bv-network-drops ${D}${libexecdir}/bv-network-drops
     install -D -m 0644 ${UNPACKDIR}/bv-firewall.nft ${D}${sysconfdir}/bv-firewall.nft
     install -D -m 0644 ${UNPACKDIR}/90-bv-resolved.conf \
         ${D}${sysconfdir}/systemd/resolved.conf.d/90-bv-resolved.conf
@@ -33,6 +37,9 @@ do_install() {
     install -d ${D}${systemd_system_unitdir}
     sed 's|@LIBEXECDIR@|${libexecdir}|g' ${UNPACKDIR}/bv-ethernet-irq@.service \
         > ${D}${systemd_system_unitdir}/bv-ethernet-irq@.service
+    sed 's|@LIBEXECDIR@|${libexecdir}|g' ${UNPACKDIR}/bv-network-drops.service \
+        > ${D}${systemd_system_unitdir}/bv-network-drops.service
+    install -m 0644 ${UNPACKDIR}/bv-network-drops.timer ${D}${systemd_system_unitdir}/
     sed -e 's|@SBINDIR@|${sbindir}|g' -e 's|@SYSCONFDIR@|${sysconfdir}|g' \
         ${UNPACKDIR}/bv-firewall.service > ${D}${systemd_system_unitdir}/bv-firewall.service
     for unit in systemd-networkd.service sshd.socket; do
