@@ -1,0 +1,25 @@
+[Unit]
+Description=BeagleV-Fire real-time LED demo
+
+[Service]
+Type=notify
+ExecStart=@BINDIR@/beaglev-rt-led
+Slice=rt.slice
+CPUAffinity=3
+WatchdogSec=5s
+RuntimeDirectory=beaglev-rt-led
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+LimitMEMLOCK=64M
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+CapabilityBoundingSet=CAP_SYS_NICE CAP_IPC_LOCK
+MemoryDenyWriteExecute=yes
+RestrictRealtime=no
+DevicePolicy=closed
+DeviceAllow=char-gpiochip rw
+
+[Install]
+WantedBy=multi-user.target
