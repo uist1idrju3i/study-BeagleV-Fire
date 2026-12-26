@@ -7,6 +7,29 @@ fail() {
     exit 1
 }
 
+persist_machine_id() {
+    machine_id=$1/data/machine-id
+    target=$1/etc/machine-id
+    [ ! -L "$machine_id" ] && [ -f "$target" ] && [ ! -L "$target" ] ||
+        fail "invalid machine-id path"
+    if [ ! -e "$machine_id" ]; then
+        id=$(tr -d '-' </proc/sys/kernel/random/uuid) || fail "cannot generate machine-id"
+        tmp=$(mktemp "$machine_id.XXXXXX") || fail "cannot stage machine-id"
+        if ! printf '%s\n' "$id" >"$tmp" || ! chmod 0444 "$tmp" || ! mv -f "$tmp" "$machine_id"; then
+            rm -f "$tmp"
+            fail "cannot write machine-id"
+        fi
+        sync || fail "cannot sync machine-id"
+    fi
+    [ -f "$machine_id" ] && LC_ALL=C awk '
+        length($0) == 32 && $0 !~ /[^0-9a-f]/ && $0 ~ /[1-9a-f]/ { valid = 1 }
+        END { exit !(NR == 1 && valid) }
+    ' "$machine_id" || fail "invalid persistent machine-id"
+    mount -o bind "$machine_id" "$target" &&
+        mount -o remount,bind,ro "$machine_id" "$target" ||
+        fail "cannot bind persistent machine-id"
+}
+
 export PATH=/sbin:/bin:/usr/sbin:/usr/bin
 mount -t proc proc /proc || fail "cannot mount proc"
 mount -t sysfs sysfs /sys || fail "cannot mount sysfs"
@@ -38,10 +61,11 @@ tries=0
 while :; do
     rootdev=$(blkid -c /dev/null -t "PARTUUID=$root" -o device) || rootdev=
     hashdev=$(blkid -c /dev/null -t "PARTUUID=$hash" -o device) || hashdev=
-    if [ -b "$rootdev" ] && [ -b "$hashdev" ]; then
+    datadev=$(blkid -c /dev/null -t PARTLABEL=bv-data -o device) || datadev=
+    if [ -b "$rootdev" ] && [ -b "$hashdev" ] && [ -b "$datadev" ]; then
         break
     fi
-    [ "$tries" -lt 20 ] || fail "slot partitions not found"
+    [ "$tries" -lt 20 ] || fail "slot or data partition not found"
     tries=$((tries + 1))
     sleep 1
 done
@@ -70,6 +94,9 @@ done
 [ -b "$mapped" ] || fail "verified block device not found"
 mkdir -p /newroot
 mount -t squashfs -o ro "$mapped" /newroot || fail "cannot mount verified root"
+mount -t btrfs -o noatime,compress=zstd:3,nodev,nosuid "$datadev" /newroot/data ||
+    fail "cannot mount persistent data"
+persist_machine_id /newroot
 for fs in proc sys dev; do
     mount -o move "/$fs" "/newroot/$fs" || fail "cannot move $fs"
 done

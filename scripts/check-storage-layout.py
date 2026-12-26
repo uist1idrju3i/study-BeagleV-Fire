@@ -62,6 +62,16 @@ def check():
          "image generation and initramfs must use matching FEC settings")
 
     journal = ConfigParser()
+    data_mount = ConfigParser()
+    data_mount.read(STORAGE / "files/data.mount")
+    data = data_mount["Mount"]
+    need(data["What"] == "/dev/disk/by-partlabel/bv-data" and data["Where"] == "/data"
+         and 'blkid -c /dev/null -t PARTLABEL=bv-data -o device' in init
+         and f'mount -t {data["Type"]} -o {data["Options"]} "$datadev" /newroot/data' in init,
+         "initramfs must mount the same persistent data filesystem as systemd")
+    need(init.index(" /newroot/data ||") < init.index("\npersist_machine_id /newroot\n")
+         < init.index("\nexec switch_root /newroot /sbin/init"),
+         "verified boot must bind the persistent machine ID before switch_root")
     journal.read(STORAGE / "files/10-bv-persistent.conf")
     need(journal["Journal"]["Storage"] == "persistent"
          and journal["Journal"]["SystemMaxUse"] == "128M"

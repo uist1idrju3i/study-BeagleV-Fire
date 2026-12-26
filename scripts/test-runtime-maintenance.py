@@ -143,5 +143,64 @@ digest=fixture
                          (1, "", "cannot read verity header\n"))
 
 
+class MachineIdTest(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        (self.root / "data").mkdir()
+        (self.root / "etc").mkdir()
+        self.target = self.root / "etc/machine-id"
+        self.target.touch()
+        self.machine_id = self.root / "data/machine-id"
+
+    def boot(self, bind_status=0):
+        script = (CORE / "storage/files/bv-verity-init").read_text()
+        command = script[script.index("persist_machine_id()"):script.index("\nexport PATH")]
+        fixture = """
+fail() { echo "$*" >&2; exit 1; }
+mount() {
+    printf '%s\n' "$2"
+    if [ "$2" = bind ]; then
+        [ "$BIND_STATUS" -eq 0 ] || return "$BIND_STATUS"
+        cat "$3" >"$4"
+    fi
+}
+"""
+        self.target.write_text("")
+        return subprocess.run(["sh", "-eu", "-c", fixture + command + '\npersist_machine_id "$1"',
+                               "verity-init", self.root], capture_output=True, text=True,
+                              env={**os.environ, "BIND_STATUS": str(bind_status)})
+
+    def test_second_boot_reuses_first_boot_id(self):
+        first = self.boot()
+        self.assertEqual(first.returncode, 0, first.stderr)
+        machine_id = self.machine_id.read_text()
+        self.assertRegex(machine_id, r"\A[0-9a-f]{32}\n\Z")
+        self.assertEqual(self.target.read_text(), machine_id)
+        original = self.machine_id.stat()
+        second = self.boot()
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(second.stdout, "bind\nremount,bind,ro\n")
+        self.assertEqual(self.target.read_text(), machine_id)
+        reused = self.machine_id.stat()
+        self.assertEqual((reused.st_ino, reused.st_mtime_ns), (original.st_ino, original.st_mtime_ns))
+
+    def test_rejects_empty_or_malformed_saved_id_without_replacing_it(self):
+        for invalid in ("", "not-a-machine-id\n", "0" * 32 + "\n", "a" * 32 + "\n\n"):
+            with self.subTest(invalid=invalid):
+                self.machine_id.write_text(invalid)
+                result = self.boot()
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (1, "", "invalid persistent machine-id\n"))
+                self.assertEqual(self.machine_id.read_text(), invalid)
+
+    def test_reports_bind_failure(self):
+        result = self.boot(bind_status=1)
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (1, "bind\n", "cannot bind persistent machine-id\n"))
+        self.assertEqual(self.target.read_text(), "")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
