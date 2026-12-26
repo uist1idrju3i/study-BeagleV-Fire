@@ -4,6 +4,7 @@ LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda
 
 SRC_URI = "file://data.mount file://10-bv-persistent.conf file://10-bv-journal-data.conf file://bv-journal-tmpfiles.conf file://bv-zram.service file://bv-zram"
 SRC_URI += "file://bv-btrfs-scrub.service file://bv-btrfs-scrub.timer file://10-bv-fstrim-timer.conf file://10-bv-fstrim-data.conf"
+SRC_URI += "file://10-bv-pstore-data.conf"
 S = "${UNPACKDIR}"
 
 inherit allarch systemd
@@ -21,6 +22,9 @@ do_install() {
     install -d "${D}${systemd_system_unitdir}/systemd-journal-flush.service.d"
     sed -e 's|@BINDIR@|${bindir}|g' -e 's|@SYSCONFDIR@|${sysconfdir}|g' "${UNPACKDIR}/10-bv-journal-data.conf" \
         > "${D}${systemd_system_unitdir}/systemd-journal-flush.service.d/10-bv-journal-data.conf"
+    install -d "${D}${systemd_system_unitdir}/systemd-pstore.service.d"
+    sed -e 's|@BASE_BINDIR@|${base_bindir}|g' -e 's|@SYSTEMD_LIBEXECDIR@|${systemd_unitdir}|g' "${UNPACKDIR}/10-bv-pstore-data.conf" \
+        > "${D}${systemd_system_unitdir}/systemd-pstore.service.d/10-bv-pstore-data.conf"
     install -D -m 0755 "${UNPACKDIR}/bv-zram" "${D}${libexecdir}/bv-zram"
     sed 's|@LIBEXECDIR@|${libexecdir}|g' "${UNPACKDIR}/bv-zram.service"         > "${D}${systemd_system_unitdir}/bv-zram.service"
     sed 's|@BINDIR@|${bindir}|g' "${UNPACKDIR}/bv-btrfs-scrub.service" \

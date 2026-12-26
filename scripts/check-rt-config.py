@@ -42,7 +42,7 @@ def check_cpu_and_kernel():
         )),
         'CONFIG_RTC_HCTOSYS_DEVICE="rtc0"',
         'CONFIG_CMDLINE="isolcpus=domain,managed_irq,3 irqaffinity=0-2 nohz_full=3 '
-        'rcu_nocbs=3 workqueue.unbound_cpus=0-2"',
+        'rcu_nocbs=3 workqueue.unbound_cpus=0-2 reboot=panic_warm"',
         *("# CONFIG_" + symbol + " is not set" for symbol in (
             "CPU_IDLE", "SCHEDSTATS", "PROVE_LOCKING", "LOCK_STAT",
             "DEBUG_PREEMPT", "DEBUG_ATOMIC_SLEEP", "FTRACE",
@@ -225,6 +225,7 @@ def check_irq():
 
 def check_kas():
     kas = ROOT / "kas"
+    check_ramoops(kas / "product/beaglev-fire-rt.yml")
     image = LAYER / "recipes-core/images/beaglev-rt-image.bb"
     contains(image, 'NO_RECOMMENDATIONS = "1"',
              'IMAGE_INSTALL:append = " libseccomp ncurses-terminfo-base"')
@@ -234,6 +235,30 @@ def check_kas():
     official = (kas / "beaglev-fire.lock.yml").read_text().splitlines()
     rt = (kas / "product/beaglev-fire-rt.lock.yml").read_text().splitlines()
     require(rt[:len(official)] == official, "kas: RT and official base commits differ")
+
+
+def check_ramoops(product):
+    contains(KERNEL / "bv-hardening.cfg", *(
+        "CONFIG_" + symbol + "=y" for symbol in (
+            "PSTORE", "PSTORE_RAM", "PSTORE_CONSOLE", "PSTORE_PMSG", "PSTORE_COMPRESS",
+        )
+    ))
+    patch = "0001-riscv-dts-beaglev-fire-reserve-ramoops.patch"
+    contains(KERNEL.parent / "linux-mchp_%.bbappend", f'SRC_URI:append:beaglev-fire = " file://{patch}"')
+    dt = (KERNEL / patch).read_text().split('+\t\tramoops@1050000000 {\n', 1)
+    require(len(dt) == 2, "ramoops: missing board memory reservation")
+    node = {line[1:].strip() for line in dt[1].split('+\t\t};', 1)[0].splitlines()}
+    require({'compatible = "ramoops";', 'reg = <0x10 0x50000000 0x0 0x100000>;',
+             'no-map;', 'record-size = <0x40000>;', 'console-size = <0x40000>;',
+             'pmsg-size = <0x40000>;', 'ecc-size = <16>;'} <= node,
+            "ramoops: unexpected memory or record layout")
+    require(any(line.strip().startswith('PACKAGECONFIG:append:pn-systemd = "')
+                and "pstore" in line.split('"')[1].split() for line in product.read_text().splitlines()),
+            "ramoops: systemd-pstore is not enabled")
+    storage = LAYER / "recipes-core/storage/files"
+    contains(storage / "10-bv-pstore-data.conf", "RequiresMountsFor=/data", "StateDirectory=", "ExecStart=",
+             "ExecStartPre=@BASE_BINDIR@/mkdir -p -m 0700 /data/pstore",
+             "ExecStart=@SYSTEMD_LIBEXECDIR@/systemd-pstore /sys/fs/pstore /data/pstore")
 
 
 if __name__ == "__main__":
