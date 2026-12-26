@@ -29,3 +29,4 @@ IMAGE_INSTALL += " \
     mmc-utils \
     os-release \
 "
+IMAGE_INSTALL:append = " libseccomp"
