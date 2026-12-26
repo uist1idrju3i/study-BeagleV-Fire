@@ -1,0 +1,43 @@
+add table inet bv_firewall
+delete table inet bv_firewall
+
+table inet bv_firewall {
+    chain input {
+        type filter hook input priority filter; policy drop;
+
+        iifname "lo" accept
+        ct state invalid drop
+        ct state established,related accept
+
+        tcp dport 22 accept
+        meta nfproto ipv4 udp sport 67 udp dport 68 accept
+        meta nfproto ipv6 udp sport 547 udp dport 546 accept
+
+        icmp type { 3, 11, 12 } accept
+        icmpv6 type { 1, 2, 3, 4 } accept
+        ip6 hoplimit 255 icmpv6 type { 133, 134, 135, 136 } accept
+    }
+
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+    }
+
+    chain output {
+        type filter hook output priority filter; policy drop;
+
+        oifname "lo" accept
+        udp dport 53 drop
+        tcp dport 53 drop
+        ct state invalid drop
+        ct state established,related accept
+
+        meta nfproto ipv4 udp sport 68 udp dport 67 accept
+        meta nfproto ipv6 udp sport 546 udp dport 547 accept
+        tcp dport { 443, 853, 4460 } accept
+        udp dport 123 accept
+
+        icmp type { 3, 11, 12 } accept
+        icmpv6 type { 1, 2, 3, 4 } accept
+        ip6 hoplimit 255 icmpv6 type { 133, 134, 135, 136 } accept
+    }
+}
