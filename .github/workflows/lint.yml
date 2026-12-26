@@ -46,6 +46,38 @@ jobs:
       - name: Run actionlint
         run: '"$HOME/.cache/ci-tools/actionlint-1.7.12/actionlint"'
 
+  shellcheck:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache ShellCheck binary
+        id: cache-shellcheck
+        uses: actions/cache@a7833574556fa59680c1b7cb190c1735db73ebf0 # v5.0.0
+        with:
+          path: ~/.cache/ci-tools/shellcheck-v0.12.0
+          key: ${{ runner.os }}-${{ runner.arch }}-shellcheck-v0.12.0
+
+      - name: Install ShellCheck
+        if: steps.cache-shellcheck.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/.cache/ci-tools"
+          archive="$RUNNER_TEMP/shellcheck-v0.12.0.linux.x86_64.tar.xz"
+          curl --fail --silent --show-error --location \
+            https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz \
+            --output "$archive"
+          printf '%s  %s\n' 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754 "$archive" \
+            | sha256sum --check
+          tar -xJf "$archive" -C "$HOME/.cache/ci-tools" shellcheck-v0.12.0/shellcheck
+
+      - name: Run ShellCheck
+        run: '"$HOME/.cache/ci-tools/shellcheck-v0.12.0/shellcheck" scripts/kas-container'
+
   docs-lint:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -59,7 +91,7 @@ jobs:
       - name: Check docs for personal environment paths
         run: |
           if LC_ALL=C git grep -nE '(^|[^[:alnum:]_./~-])(/home/[A-Za-z0-9_-]+(/|$|[^[:alnum:]_.-])|~/work(/|$|[^[:alnum:]_.-]))' -- \
-            docs README.md SECURITY.md; then
+            docs README.md SECURITY.md key/README.md; then
             echo "::error::文書から VM・個人環境のパスを削除してください。"
             exit 1
           fi
