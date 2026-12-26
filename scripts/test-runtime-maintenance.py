@@ -100,5 +100,48 @@ class ZramTest(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stdout, reset), (1, stdout, "1\n"))
 
 
+class VerityInitTest(unittest.TestCase):
+    def open_root(self, header, dump_status=0):
+        script = (CORE / "storage/files/bv-verity-init").read_text()
+        command = script[script.index("header=$("):script.index("\nmapped=")]
+        fixture = """
+fail() { echo "$*" >&2; exit 1; }
+veritysetup() {
+    if [ "$1" = dump ]; then
+        printf '%s\n' "$HEADER"
+        return "$DUMP_STATUS"
+    fi
+    printf '%s\n' "$@"
+}
+rootdev=/dev/root-slot
+hashdev=/dev/hash-slot
+digest=fixture
+"""
+        return subprocess.run(["sh", "-eu", "-c", fixture + command], capture_output=True, text=True,
+                              env={**os.environ, "HEADER": header, "DUMP_STATUS": str(dump_status)})
+
+    def test_uses_offset_after_protected_data(self):
+        result = self.open_root("Data blocks:     \t1024\nData block size: \t4096\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [
+            "open", "/dev/root-slot", "bv-root", "/dev/hash-slot", "fixture",
+            "--restart-on-corruption", "--fec-device=/dev/root-slot", "--fec-offset=4194304",
+            "--fec-roots=24",
+        ])
+
+    def test_rejects_missing_or_invalid_header(self):
+        for header in ("", "Data blocks: 1024\nData block size: 512",
+                       "Data blocks: 524288\nData block size: 4096"):
+            with self.subTest(header=header):
+                result = self.open_root(header)
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (1, "", "invalid verity data size\n"))
+
+    def test_stops_if_dump_fails(self):
+        result = self.open_root("", dump_status=1)
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (1, "", "cannot read verity header\n"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -226,7 +226,8 @@ def check_irq():
 def check_kas():
     kas = ROOT / "kas"
     image = LAYER / "recipes-core/images/beaglev-rt-image.bb"
-    contains(image, 'NO_RECOMMENDATIONS = "1"', 'IMAGE_INSTALL:append = " libseccomp"')
+    contains(image, 'NO_RECOMMENDATIONS = "1"',
+             'IMAGE_INSTALL:append = " libseccomp ncurses-terminfo-base"')
     for variant, image in (("dev", "beaglev-rt-image-dev"), ("release", "beaglev-rt-image")):
         contains(kas / f"beaglev-fire-rt-{variant}.yml", "target: " + image,
                  "- kas/product/beaglev-fire-rt.yml", 'TMPDIR = "${TOPDIR}/tmp-rt-' + variant + '"')

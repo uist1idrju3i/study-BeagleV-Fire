@@ -29,4 +29,4 @@ IMAGE_INSTALL += " \
     mmc-utils \
     os-release \
 "
-IMAGE_INSTALL:append = " libseccomp"
+IMAGE_INSTALL:append = " libseccomp ncurses-terminfo-base"
