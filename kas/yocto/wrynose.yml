@@ -1,0 +1,26 @@
+header:
+  version: 20
+
+repos:
+  openembedded-core:
+    path: layers/openembedded-core
+    url: https://github.com/openembedded/openembedded-core.git
+    commit: 42fa856a00ac16b2a7a83d7ecfa60a5be192b16c
+    layers:
+      meta:
+
+  bitbake:
+    path: layers/bitbake
+    url: https://github.com/openembedded/bitbake.git
+    commit: 33581c84f3a85008239acbd940501a35de48dc91
+    layers:
+      bitbake: disabled
+
+  meta-openembedded:
+    path: layers/meta-openembedded
+    url: https://github.com/openembedded/meta-openembedded.git
+    commit: 420222862f5a6d95023b8f5f3b7e1808b2264ef9
+    layers:
+      meta-oe:
+      meta-python:
+      meta-networking:

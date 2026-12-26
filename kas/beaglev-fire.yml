@@ -1,0 +1,13 @@
+header:
+  version: 20
+  includes:
+    - kas/yocto/wrynose.yml
+    - kas/bsp/mchp.yml
+
+machine: beaglev-fire
+distro: mchp-distro
+target: mchp-base-image-sdk
+
+local_conf_header:
+  build-directory: |
+    TMPDIR = "${TOPDIR}/tmp-sdk"

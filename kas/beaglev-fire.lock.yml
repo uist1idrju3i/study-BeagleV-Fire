@@ -1,0 +1,12 @@
+header:
+  version: 14
+overrides:
+  repos:
+    openembedded-core:
+      commit: 42fa856a00ac16b2a7a83d7ecfa60a5be192b16c
+    bitbake:
+      commit: 33581c84f3a85008239acbd940501a35de48dc91
+    meta-openembedded:
+      commit: 420222862f5a6d95023b8f5f3b7e1808b2264ef9
+    meta-mchp:
+      commit: 8ce4faa4a9c4a995672d3ff2bab6533ff6ceae02

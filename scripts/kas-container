@@ -1,0 +1,81 @@
+#!/bin/sh
+set -eu
+
+repo_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+cache_dir=${YOCTO_CACHE_DIR:-"$HOME/yocto-cache"}
+mkdir -p "$cache_dir"
+cache_dir=$(CDPATH='' cd -- "$cache_dir" && pwd -P)
+kas_commit=77468d740732cbe992d7e34b5f645d39b3e186aa
+kas_sha256=7a8186f18d14ec6bec3f8d5188eba7a60f1ef4b5587af15917527588cc7d738a
+launcher="$cache_dir/tools/kas-container-$kas_commit"
+
+mkdir -p "$cache_dir/tools"
+if [ ! -f "$launcher" ]; then
+    tmp=$(mktemp "$cache_dir/tools/kas-container.XXXXXXXX")
+    trap 'rm -f -- "$tmp"' EXIT
+    trap 'exit 1' HUP INT TERM
+    curl --fail --silent --show-error --location \
+        "https://raw.githubusercontent.com/siemens/kas/$kas_commit/kas-container" \
+        --output "$tmp"
+    printf '%s  %s\n' "$kas_sha256" "$tmp" | sha256sum --check >&2
+    mv -f -- "$tmp" "$launcher"
+fi
+if ! printf '%s  %s\n' "$kas_sha256" "$launcher" | sha256sum --check --status; then
+    printf 'Pinned kas-container checksum mismatch: %s\n' "$launcher" >&2
+    exit 1
+fi
+
+export KAS_CONTAINER_IMAGE=ghcr.io/siemens/kas/kas@sha256:4b210b0be3c887875973c4f4c35470b4ecf3edd2346c9de1bdd33feae5b86e94
+export KAS_WORK_DIR="$repo_dir"
+export KAS_BUILD_DIR="$repo_dir/build"
+variant=
+for arg do
+    case "$arg" in
+        -c|--cmd|--command|--) break ;;
+        beaglev-fire.yml|*/beaglev-fire.yml)
+            variant=official
+            break
+            ;;
+        beaglev-fire-rt-dev.yml|*/beaglev-fire-rt-dev.yml)
+            variant=dev
+            break
+            ;;
+        beaglev-fire-rt-release.yml|*/beaglev-fire-rt-release.yml)
+            variant=release
+            break
+            ;;
+        beaglev-fire-rt-sgl.yml|*/beaglev-fire-rt-sgl.yml)
+            variant=sgl
+            break
+            ;;
+    esac
+done
+
+docker_is_rootless() {
+    [ "$(docker context show 2>/dev/null)" = rootless ] && return 0
+    docker info --format '{{range .SecurityOptions}}{{println .}}{{end}}' 2>/dev/null |
+        grep -qx 'name=rootless'
+}
+
+cache_data_dir="$cache_dir"
+container_engine=${KAS_CONTAINER_ENGINE:-${KAS_DOCKER_ENGINE:-docker}}
+if [ "$container_engine" = docker ] && docker_is_rootless; then
+    # kas 5.5 changes ownership of /work and /build, not their children.
+    KAS_WORK_DIR="$repo_dir/build/rootless/work"
+    KAS_BUILD_DIR="$repo_dir/build/rootless/output${variant:+-$variant}"
+    mkdir -p "$KAS_WORK_DIR" "$KAS_BUILD_DIR"
+    cache_data_dir="$cache_dir/rootless"
+    # kas-container 5.5 detects rootless Docker only by context name.
+    set -- --repo-ro --runtime-args "-e KAS_DOCKER_ROOTLESS=1" "$@"
+elif [ -n "$variant" ]; then
+    KAS_BUILD_DIR="$repo_dir/build/$variant"
+    mkdir -p "$KAS_BUILD_DIR"
+fi
+
+mkdir -p "$cache_data_dir/downloads" "$cache_data_dir/sstate"
+export KAS_CLONE_DEPTH="${KAS_CLONE_DEPTH:-1}"
+export DL_DIR="$cache_data_dir/downloads"
+export SSTATE_DIR="$cache_data_dir/sstate"
+export BB_HASHSERVE_DB_DIR="$SSTATE_DIR"
+cd -- "$repo_dir"
+exec sh "$launcher" "$@"

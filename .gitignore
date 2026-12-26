@@ -1,0 +1,9 @@
+/build/
+/layers/
+/downloads/
+/sstate/
+/.yomiyasu/
+__pycache__/
+*.pyc
+/key/ssh/beagle-admin-dev
+/key/rauc/*.key.pem
