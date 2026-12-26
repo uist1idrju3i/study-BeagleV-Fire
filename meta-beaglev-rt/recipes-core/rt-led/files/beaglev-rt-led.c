@@ -1,0 +1,451 @@
+// SPDX-License-Identifier: MIT
+#define _GNU_SOURCE
+#include <errno.h>
+#include <getopt.h>
+#include <glob.h>
+#include <gpiod.h>
+#include <inttypes.h>
+#include <limits.h>
+#include <pthread.h>
+#include <sched.h>
+#include <signal.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <systemd/sd-daemon.h>
+#include <time.h>
+#include <unistd.h>
+
+#define NS_PER_MS INT64_C(1000000)
+#define NS_PER_SECOND INT64_C(1000000000)
+#define RING_SIZE 4096
+#define BIN_NS INT64_C(10000)
+#define BIN_COUNT 100
+
+static const unsigned int offsets[] = {0, 1};
+
+struct options {
+    int64_t period_ns;
+    int64_t threshold_ns;
+    uint64_t iterations;
+    const char *csv_dir;
+    const char *chip;
+};
+
+struct sample {
+    int64_t deadline_ns, late_ns, work_ns, missed;
+};
+
+struct demo {
+    struct options opt;
+    struct gpiod_line_request *request;
+    pthread_t supervisor;
+    atomic_int_fast64_t deadline;
+    atomic_bool finished;
+    int error;
+    const char *failed_at;
+    size_t head, count;
+    struct sample samples[RING_SIZE];
+    uint64_t histogram[BIN_COUNT + 1];
+};
+
+static struct demo demo;
+
+static void usage(FILE *out, const char *name)
+{
+    fprintf(out, "Usage: %s [--period-ms MS] [--threshold-ns NS] [--iterations N]"
+                 " [--csv-dir DIR] [--chip PATH]\n", name);
+}
+
+static bool number(const char *text, uint64_t max, uint64_t *value)
+{
+    char *end;
+    if (text[0] < '0' || text[0] > '9')
+        return false;
+    errno = 0;
+    uintmax_t parsed = strtoumax(text, &end, 10);
+    if (errno || *end || parsed > max)
+        return false;
+    *value = parsed;
+    return true;
+}
+
+static int parse_options(int argc, char **argv, struct options *opt)
+{
+    static const struct option options[] = {
+        {"period-ms", required_argument, NULL, 'p'},
+        {"threshold-ns", required_argument, NULL, 't'},
+        {"iterations", required_argument, NULL, 'i'},
+        {"csv-dir", required_argument, NULL, 'd'},
+        {"chip", required_argument, NULL, 'c'},
+        {"help", no_argument, NULL, 'h'},
+        {NULL, 0, NULL, 0},
+    };
+    *opt = (struct options){100 * NS_PER_MS, 100000, 0, "/run/beaglev-rt-led", NULL};
+    int c;
+    uint64_t n;
+    while ((c = getopt_long(argc, argv, "", options, NULL)) != -1) {
+        switch (c) {
+        case 'p':
+            if (!number(optarg, UINT32_MAX, &n) || !n)
+                return -1;
+            opt->period_ns = (int64_t)n * NS_PER_MS;
+            break;
+        case 't':
+            if (!number(optarg, INT64_MAX, &n))
+                return -1;
+            opt->threshold_ns = (int64_t)n;
+            break;
+        case 'i':
+            if (!number(optarg, UINT64_MAX, &opt->iterations))
+                return -1;
+            break;
+        case 'd':
+        case 'c':
+            if (!*optarg)
+                return -1;
+            if (c == 'd')
+                opt->csv_dir = optarg;
+            else
+                opt->chip = optarg;
+            break;
+        case 'h':
+            usage(stdout, argv[0]);
+            return 1;
+        default:
+            return -1;
+        }
+    }
+    return optind == argc ? 0 : -1;
+}
+
+static struct gpiod_chip *open_chip(const char *path)
+{
+    if (path)
+        return gpiod_chip_open(path);
+
+    glob_t devices = {0};
+    struct gpiod_chip *found = NULL;
+    int status = glob("/dev/gpiochip*", 0, NULL, &devices);
+    if (!status) {
+        for (size_t i = 0; i < devices.gl_pathc; i++) {
+            struct gpiod_chip *chip = gpiod_chip_open(devices.gl_pathv[i]);
+            if (!chip)
+                continue;
+            if (gpiod_chip_get_line_offset_from_name(chip, "P8_PIN3_USER_LED_0") == 0 &&
+                gpiod_chip_get_line_offset_from_name(chip, "P8_PIN4_USER_LED_1") == 1) {
+                found = chip;
+                break;
+            }
+            gpiod_chip_close(chip);
+        }
+    }
+    globfree(&devices);
+    if (!found)
+        errno = status == GLOB_NOSPACE ? ENOMEM : ENODEV;
+    return found;
+}
+
+static struct gpiod_line_request *request_leds(const char *path)
+{
+    struct gpiod_chip *chip = open_chip(path);
+    if (!chip)
+        return NULL;
+
+    struct gpiod_line_settings *settings = gpiod_line_settings_new();
+    struct gpiod_line_config *lines = gpiod_line_config_new();
+    struct gpiod_request_config *config = gpiod_request_config_new();
+    struct gpiod_line_request *request = NULL;
+    int error = ENOMEM;
+
+    if (settings && lines && config) {
+        if (!gpiod_line_settings_set_direction(settings, GPIOD_LINE_DIRECTION_OUTPUT) &&
+            !gpiod_line_config_add_line_settings(lines, offsets, 2, settings)) {
+            gpiod_request_config_set_consumer(config, "beaglev-rt-led");
+            request = gpiod_chip_request_lines(chip, config, lines);
+        }
+        error = errno;
+    }
+
+    gpiod_request_config_free(config);
+    gpiod_line_config_free(lines);
+    gpiod_line_settings_free(settings);
+    gpiod_chip_close(chip);
+    if (!request)
+        errno = error;
+    return request;
+}
+
+static int64_t now_ns(void)
+{
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now))
+        return -1;
+    return now.tv_sec * NS_PER_SECOND + now.tv_nsec;
+}
+
+static struct timespec ns_to_time(int64_t ns)
+{
+    return (struct timespec){ns / NS_PER_SECOND, ns % NS_PER_SECOND};
+}
+
+static void record(struct demo *d, struct sample sample)
+{
+    d->samples[d->head] = sample;
+    d->head = (d->head + 1) % RING_SIZE;
+    if (d->count < RING_SIZE)
+        d->count++;
+    int64_t bin = sample.late_ns / BIN_NS;
+    d->histogram[bin < BIN_COUNT ? bin : BIN_COUNT]++;
+}
+
+static void *run_leds(void *arg)
+{
+    struct demo *d = arg;
+    enum gpiod_line_value led0 = GPIOD_LINE_VALUE_INACTIVE;
+    bool latched = false;
+    int64_t deadline = atomic_load_explicit(&d->deadline, memory_order_relaxed);
+    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
+
+    for (uint64_t i = 0; !d->opt.iterations || i < d->opt.iterations; i++) {
+        struct timespec when = ns_to_time(deadline);
+        int error;
+
+        // Only the sleep is cancellable; the supervisor owns GPIO cleanup.
+        pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, NULL);
+        do {
+            error = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &when, NULL);
+        } while (error == EINTR);
+        pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
+        if (error) {
+            d->failed_at = "clock_nanosleep";
+            d->error = error;
+            break;
+        }
+
+        int64_t started = now_ns();
+        if (started < 0) {
+            d->failed_at = "clock_gettime";
+            d->error = errno;
+            break;
+        }
+        int64_t late = started > deadline ? started - deadline : 0;
+        led0 = led0 == GPIOD_LINE_VALUE_ACTIVE ?
+               GPIOD_LINE_VALUE_INACTIVE : GPIOD_LINE_VALUE_ACTIVE;
+        if (!latched && late > d->opt.threshold_ns) {
+            if (gpiod_line_request_set_value(d->request, offsets[1], GPIOD_LINE_VALUE_ACTIVE)) {
+                d->failed_at = "latch LED1";
+                d->error = errno;
+                break;
+            }
+            latched = true;
+        }
+        if (gpiod_line_request_set_value(d->request, offsets[0], led0)) {
+            d->failed_at = "toggle LED0";
+            d->error = errno;
+            break;
+        }
+        int64_t finished = now_ns();
+        if (finished < 0) {
+            d->failed_at = "clock_gettime";
+            d->error = errno;
+            break;
+        }
+
+        int64_t missed = (finished - deadline) / d->opt.period_ns;
+        record(d, (struct sample){deadline, late, finished - started, missed});
+        deadline += (missed + 1) * d->opt.period_ns;
+        atomic_store_explicit(&d->deadline, deadline, memory_order_relaxed);
+    }
+
+    atomic_store_explicit(&d->finished, true, memory_order_release);
+    pthread_kill(d->supervisor, SIGUSR1);
+    return NULL;
+}
+
+static int start_worker(pthread_t *thread, struct demo *d)
+{
+    pthread_attr_t attr;
+    struct sched_param sched = {.sched_priority = 80};
+    int error = pthread_attr_init(&attr);
+    if (error)
+        return error;
+    if (!(error = pthread_attr_setstacksize(&attr, 256 * 1024)) &&
+        !(error = pthread_attr_setschedpolicy(&attr, SCHED_FIFO)) &&
+        !(error = pthread_attr_setschedparam(&attr, &sched)) &&
+        !(error = pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED)))
+        error = pthread_create(thread, &attr, run_leds, d);
+    pthread_attr_destroy(&attr);
+    return error;
+}
+
+static int supervise(const sigset_t *signals, const struct demo *d)
+{
+    uint64_t usec;
+    int enabled = sd_watchdog_enabled(0, &usec);
+    if (enabled < 0)
+        return -enabled;
+    int result = sd_notify(0, "READY=1");
+    if (result < 0)
+        return -result;
+
+    int64_t interval = enabled ? (int64_t)(usec > INT64_MAX / 1000 ? INT64_MAX / 1000 : usec) * 500 : 0;
+    struct timespec timeout = ns_to_time(interval);
+    while (!atomic_load_explicit(&d->finished, memory_order_acquire)) {
+        int signo = enabled ? sigtimedwait(signals, NULL, &timeout) : sigwaitinfo(signals, NULL);
+        if (signo == SIGINT || signo == SIGTERM)
+            break;
+        if (signo >= 0 || errno == EINTR)
+            continue;
+        if (errno != EAGAIN)
+            return errno;
+
+        int64_t now = now_ns();
+        if (now < 0)
+            return errno;
+        // Don't feed the watchdog once the worker stops advancing its deadlines.
+        if (now - atomic_load_explicit(&d->deadline, memory_order_relaxed) <= interval) {
+            result = sd_notify(0, "WATCHDOG=1");
+            if (result < 0)
+                return -result;
+        }
+    }
+    return 0;
+}
+
+static void write_samples(FILE *file, const struct demo *d)
+{
+    fputs("deadline_ns,late_ns,work_ns,missed\n", file);
+    for (size_t i = 0; i < d->count; i++) {
+        const struct sample *s = &d->samples[(d->head + RING_SIZE - d->count + i) % RING_SIZE];
+        fprintf(file, "%" PRId64 ",%" PRId64 ",%" PRId64 ",%" PRId64 "\n",
+                s->deadline_ns, s->late_ns, s->work_ns, s->missed);
+    }
+}
+
+static void write_histogram(FILE *file, const struct demo *d)
+{
+    fputs("bin_start_ns,bin_end_ns,count\n", file);
+    for (int64_t i = 0; i < BIN_COUNT; i++)
+        fprintf(file, "%" PRId64 ",%" PRId64 ",%" PRIu64 "\n",
+                i * BIN_NS, (i + 1) * BIN_NS, d->histogram[i]);
+    fprintf(file, "%" PRId64 ",,%" PRIu64 "\n", BIN_COUNT * BIN_NS, d->histogram[BIN_COUNT]);
+}
+
+static int write_csv(const struct demo *d, const char *name, void (*write_rows)(FILE *, const struct demo *))
+{
+    char path[PATH_MAX], temp[PATH_MAX];
+    if (snprintf(path, sizeof(path), "%s/%s.csv", d->opt.csv_dir, name) >= (int)sizeof(path) ||
+        snprintf(temp, sizeof(temp), "%s/.%s.XXXXXX", d->opt.csv_dir, name) >= (int)sizeof(temp))
+        return ENAMETOOLONG;
+
+    int fd = mkstemp(temp);
+    if (fd < 0)
+        return errno;
+    int error = 0;
+    FILE *file = fdopen(fd, "w");
+    if (!file) {
+        error = errno;
+        close(fd);
+    } else {
+        write_rows(file, d);
+        if (ferror(file) || fflush(file) || fsync(fd))
+            error = errno ? errno : EIO;
+        if (fclose(file) && !error)
+            error = errno;
+    }
+    if (!error && rename(temp, path))
+        error = errno;
+    if (error)
+        unlink(temp);
+    return error;
+}
+
+static int report(const char *operation, int error)
+{
+    fprintf(stderr, "beaglev-rt-led: %s: %s\n", operation, strerror(error));
+    return EXIT_FAILURE;
+}
+
+int main(int argc, char **argv)
+{
+    struct demo *d = &demo;
+    int parsed = parse_options(argc, argv, &d->opt);
+    if (parsed) {
+        if (parsed > 0)
+            return EXIT_SUCCESS;
+        usage(stderr, argv[0]);
+        return 2;
+    }
+
+    sigset_t signals;
+    sigemptyset(&signals);
+    sigaddset(&signals, SIGINT);
+    sigaddset(&signals, SIGTERM);
+    sigaddset(&signals, SIGUSR1);
+    int error = pthread_sigmask(SIG_BLOCK, &signals, NULL);
+    if (error)
+        return report("block shutdown signals", error);
+
+    if (mkdir(d->opt.csv_dir, 0750) && errno != EEXIST)
+        return report(d->opt.csv_dir, errno);
+    struct stat dir;
+    if (stat(d->opt.csv_dir, &dir))
+        return report(d->opt.csv_dir, errno);
+    if (!S_ISDIR(dir.st_mode))
+        return report(d->opt.csv_dir, ENOTDIR);
+
+    d->request = request_leds(d->opt.chip);
+    if (!d->request)
+        return report(d->opt.chip ? d->opt.chip : "find and request GPIO LED lines", errno);
+
+    pthread_t worker;
+    int status = EXIT_FAILURE;
+    bool started = false;
+    if (mlockall(MCL_CURRENT | MCL_FUTURE)) {
+        report("mlockall", errno);
+        goto off;
+    }
+    d->supervisor = pthread_self();
+    int64_t start = now_ns();
+    if (start < 0) {
+        report("clock_gettime", errno);
+        goto off;
+    }
+    atomic_store_explicit(&d->deadline, start + d->opt.period_ns, memory_order_relaxed);
+    error = start_worker(&worker, d);
+    if (error) {
+        report("start SCHED_FIFO worker", error);
+        goto off;
+    }
+
+    started = true;
+    int supervisor_error = supervise(&signals, d);
+    if (!atomic_load_explicit(&d->finished, memory_order_acquire))
+        pthread_cancel(worker);
+    pthread_join(worker, NULL);
+    status = supervisor_error ? report("supervise worker", supervisor_error) : EXIT_SUCCESS;
+    if (d->error)
+        status = report(d->failed_at, d->error);
+
+off:;
+    const enum gpiod_line_value inactive[] = {GPIOD_LINE_VALUE_INACTIVE, GPIOD_LINE_VALUE_INACTIVE};
+    if (gpiod_line_request_set_values(d->request, inactive))
+        status = report("turn off LEDs", errno);
+    gpiod_line_request_release(d->request);
+    munlockall();
+    if (started) {
+        int samples_error = write_csv(d, "samples", write_samples);
+        int histogram_error = write_csv(d, "histogram", write_histogram);
+        if (samples_error)
+            status = report("write samples.csv", samples_error);
+        if (histogram_error)
+            status = report("write histogram.csv", histogram_error);
+    }
+    return status;
+}
