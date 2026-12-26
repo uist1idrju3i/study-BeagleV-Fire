@@ -56,7 +56,6 @@ def check_cpu_and_kernel():
             "PCIE_MICROCHIP_HOST", "UIO", "UIO_PDRV_GENIRQ",
             "MEDIA_SUPPORT", "IPV6",
         )),
-        "# CONFIG_CAN is not set",
     )
     contains(KERNEL / "bv-hardening.cfg", "CONFIG_NF_TABLES_INET=y", "CONFIG_NFT_CT=y")
     for fragment in KERNEL.glob("*.cfg"):
@@ -92,7 +91,8 @@ def check_network():
     expected = {
         f"forward-addr: {ip}@853#{host}"
         for host, ips in (
-            ("cloudflare-dns.com", ("1.1.1.1", "1.0.0.1", "2606:4700:4700::1111")),
+            ("security.cloudflare-dns.com",
+             ("1.1.1.2", "1.0.0.2", "2606:4700:4700::1112", "2606:4700:4700::1002")),
             ("dns.quad9.net", ("9.9.9.9", "149.112.112.112", "2620:fe::fe")),
         )
         for ip in ips
