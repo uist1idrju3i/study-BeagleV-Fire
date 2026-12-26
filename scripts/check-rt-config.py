@@ -146,16 +146,21 @@ def check_network():
         "KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com",
     )
     require("ed25519" not in ssh.read_text().lower(), "sshd: Ed25519 is enabled")
-    contains(NETWORK.parent / "openssh_%.bbappend",
+    openssh = NETWORK.parent / "openssh_%.bbappend"
+    contains(openssh,
              'OPENSSH_HOST_KEY_DIR_READONLY_CONFIG = "/data/ssh"',
              '${D}${systemd_system_unitdir}/sshdgenkeys.service.d/10-bv-ssh-data.conf',
-             '${D}${systemd_system_unitdir}/sshd.socket.d/10-bv-ssh-hostkeys.conf')
+             '${D}${systemd_system_unitdir}/sshd@.service.d/10-bv-ssh-hostkeys.conf')
+    require("sshd.socket.d/10-bv-ssh-hostkeys.conf" not in openssh.read_text(),
+            "sshd: the listening socket must not require host key generation")
     keygen = read_ini(NETWORK / "10-bv-ssh-data.conf")
     require(keygen["Unit"]["Requires"] == keygen["Unit"]["After"] == "data.mount"
-            and keygen["Unit"]["Before"] == "sshd.socket" and keygen["Service"]["UMask"] == "0077",
-            "sshd: key generation must follow the data mount and precede socket activation")
-    require(read_ini(NETWORK / "10-bv-ssh-hostkeys.conf")["Unit"]["Requires"] == "sshdgenkeys.service",
-            "sshd: the socket must not start without host key generation")
+            and "sshd.socket" not in keygen["Unit"].get("Before", "").split()
+            and keygen["Service"]["UMask"] == "0077",
+            "sshd: key generation must follow the data mount without delaying socket activation")
+    connection = read_ini(NETWORK / "10-bv-ssh-hostkeys.conf")["Unit"]
+    require(connection["Requires"] == connection["After"] == "sshdgenkeys.service",
+            "sshd: connections must wait for successful host key generation")
 
 
 def check_irq():

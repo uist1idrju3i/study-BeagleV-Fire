@@ -11,5 +11,5 @@ do_install:append() {
     install -D -m 0644 ${UNPACKDIR}/10-bv-ssh-data.conf \
         ${D}${systemd_system_unitdir}/sshdgenkeys.service.d/10-bv-ssh-data.conf
     install -D -m 0644 ${UNPACKDIR}/10-bv-ssh-hostkeys.conf \
-        ${D}${systemd_system_unitdir}/sshd.socket.d/10-bv-ssh-hostkeys.conf
+        ${D}${systemd_system_unitdir}/sshd@.service.d/10-bv-ssh-hostkeys.conf
 }
