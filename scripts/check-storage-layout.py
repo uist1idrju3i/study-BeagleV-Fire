@@ -63,6 +63,9 @@ def check():
     need(conf["system"]["bootloader"] == "uboot" and conf["system"]["bundle-formats"] == "verity"
          and conf["streaming"]["tls-ca"] == "/etc/ssl/certs/ca-certificates.crt",
          "missing RAUC U-Boot or streaming trust configuration")
+    need(conf["system"].getint("boot-attempts") == 3
+         and conf["system"].getint("boot-attempts-primary") == 3
+         and conf["system"].getboolean("activate-installed"), "inconsistent RAUC boot attempt policy")
 
     fwenv = (RAUC / "files/fw_env.config").read_text().splitlines()
     ub = LAYER / "recipes-bsp/u-boot/files/bv-ab-env.cfg"

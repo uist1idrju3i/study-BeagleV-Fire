@@ -3,12 +3,13 @@ LICENSE = "MIT"
 LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
 
 SRC_URI = "file://data.mount file://10-bv-volatile.conf file://bv-zram.service file://bv-zram"
+SRC_URI += "file://bv-btrfs-scrub.service file://bv-btrfs-scrub.timer file://10-bv-fstrim-timer.conf file://10-bv-fstrim-data.conf"
 S = "${UNPACKDIR}"
 
 inherit allarch systemd
 
-RDEPENDS:${PN} = "util-linux-mkswap util-linux-swaponoff"
-SYSTEMD_SERVICE:${PN} = "data.mount bv-zram.service"
+RDEPENDS:${PN} = "btrfs-tools util-linux-fstrim util-linux-mkswap util-linux-swaponoff"
+SYSTEMD_SERVICE:${PN} = "data.mount bv-zram.service bv-btrfs-scrub.timer"
 FILES:${PN} += "/data ${systemd_system_unitdir}"
 
 do_install() {
@@ -17,4 +18,13 @@ do_install() {
     install -D -m 0644 "${UNPACKDIR}/10-bv-volatile.conf"         "${D}${sysconfdir}/systemd/journald.conf.d/10-bv-volatile.conf"
     install -D -m 0755 "${UNPACKDIR}/bv-zram" "${D}${libexecdir}/bv-zram"
     sed 's|@LIBEXECDIR@|${libexecdir}|g' "${UNPACKDIR}/bv-zram.service"         > "${D}${systemd_system_unitdir}/bv-zram.service"
+    sed 's|@BINDIR@|${bindir}|g' "${UNPACKDIR}/bv-btrfs-scrub.service" \
+        > "${D}${systemd_system_unitdir}/bv-btrfs-scrub.service"
+    install -m 0644 "${UNPACKDIR}/bv-btrfs-scrub.timer" "${D}${systemd_system_unitdir}/"
+    install -D -m 0644 "${UNPACKDIR}/10-bv-fstrim-timer.conf" \
+        "${D}${systemd_system_unitdir}/fstrim.timer.d/10-bv-fstrim-timer.conf"
+    install -d "${D}${systemd_system_unitdir}/fstrim.service.d" "${D}${systemd_system_unitdir}/timers.target.wants"
+    sed 's|@BASE_SBINDIR@|${base_sbindir}|g' "${UNPACKDIR}/10-bv-fstrim-data.conf" \
+        > "${D}${systemd_system_unitdir}/fstrim.service.d/10-bv-fstrim-data.conf"
+    ln -s ../fstrim.timer "${D}${systemd_system_unitdir}/timers.target.wants/fstrim.timer"
 }

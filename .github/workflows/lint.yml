@@ -78,7 +78,8 @@ jobs:
       - name: Run ShellCheck
         run: |
           "$HOME/.cache/ci-tools/shellcheck-v0.12.0/shellcheck" scripts/kas-container scripts/test-rt-led.sh scripts/bv-emmc-provision \
-            meta-beaglev-rt/recipes-core/network/files/bv-ethernet-irq
+            meta-beaglev-rt/recipes-core/network/files/bv-ethernet-irq \
+            meta-beaglev-rt/recipes-core/rauc/files/bv-rauc-mark-good
 
       - name: Check RT configuration
         run: python3 scripts/check-rt-config.py
@@ -88,6 +89,9 @@ jobs:
 
       - name: Test RT LED demo
         run: scripts/test-rt-led.sh
+
+      - name: Test QEMU boot log checks
+        run: python3 scripts/test-qemu-boot-log.py
 
       - name: Check storage layout and provisioning
         run: |

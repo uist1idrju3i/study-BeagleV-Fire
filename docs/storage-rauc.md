@@ -46,4 +46,8 @@ rauc install /data/updates/beaglev-rt-bundle.raucb
 
 オンライン配布には有効な TLS 証明書と HTTP Range リクエストに対応する HTTPS サーバーが必要です。オンラインとオフラインのどちらも、RAUC は署名を検証して非稼働スロットの FIT・ルートファイルシステム・ハッシュツリーを更新します。更新後に再起動し、`rauc status` で起動スロットを確認します。
 
+起動時は `bv-rauc-mark-good.service` が検証済み rootfs、`/data`、主要サービスを確認してからスロットを確定します。失敗時は `journalctl -u bv-rauc-mark-good.service` で失敗した検査を確認できます。`/data` の保守間隔は Btrfs scrub が月次、TRIM が週次です。
+
+起動時の読み込み順を測定している場合は、BitBake の設定で `BV_SQUASHFS_SORT_FILE` に、ビルド環境から参照できる mksquashfs 用の並べ替えファイルの絶対パスを指定できます。未指定時は並べ替えません。QEMU や実機のシリアルログは `python3 scripts/check-qemu-boot-log.py boot.log` で検査できます。カーネルの数値ログレベルも検査するには、取得時にログレベルを出力する形式を使ってください。
+
 dm-verity は信頼済みのルートハッシュに対してルートファイルシステムを検証します。この構成は FIT 自体を認証するセキュアブートを設定しないため、ブート媒体を直接書き換える攻撃への保護は含みません。実機では初期起動、更新後の切替え、起動に失敗した場合の切戻しを別々に確認してください。

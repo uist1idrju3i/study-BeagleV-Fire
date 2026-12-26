@@ -1,0 +1,10 @@
+[Unit]
+Description=Scrub BeagleV-Fire persistent Btrfs data
+RequiresMountsFor=/data
+ConditionPathIsMountPoint=/data
+
+[Service]
+Type=oneshot
+ExecStart=@BINDIR@/btrfs scrub start -B /data
+IOSchedulingClass=idle
+Nice=19

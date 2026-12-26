@@ -8,6 +8,7 @@ SRC_URI = " \
     file://90-bv-hardening.conf \
     file://91-bv-rt.conf \
     file://20-bv-irqbalance.conf \
+    file://10-bv-watchdog.conf \
 "
 
 inherit allarch
@@ -23,6 +24,8 @@ do_install() {
     for conf in 90-bv-hardening.conf 91-bv-rt.conf; do
         install -D -m 0644 ${UNPACKDIR}/$conf ${D}${sysconfdir}/sysctl.d/$conf
     done
+    install -D -m 0644 ${UNPACKDIR}/10-bv-watchdog.conf \
+        ${D}${sysconfdir}/systemd/system.conf.d/10-bv-watchdog.conf
 }
 
 FILES:${PN} += "${systemd_system_unitdir}"

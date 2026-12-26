@@ -7,3 +7,7 @@ __pycache__/
 *.pyc
 /key/ssh/beagle-admin-dev
 /key/rauc/*.key.pem
+/key/dev_ssh_ecdsa_p521
+/key/dev_ssh_ecdsa_p521.pub
+/key/dev-*.key.pem
+/key/dev-*.cert.pem

@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+
+CHECKER = Path(__file__).with_name("check-qemu-boot-log.py")
+
+
+class BootLogTest(unittest.TestCase):
+    def run_log(self, content):
+        with TemporaryDirectory() as directory:
+            log = Path(directory) / "boot.log"
+            if content is not None:
+                log.write_text(content)
+            return subprocess.run([sys.executable, CHECKER, log], capture_output=True, text=True)
+
+    def test_clean_boot(self):
+        result = self.run_log("<6>[    0.001] Linux version\nsystemd[1]: Started sshd.socket\n"
+                              "bv-rauc-mark-good: BV_RAUC_MARK_GOOD result=ok\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_empty_and_missing_logs(self):
+        result = self.run_log("")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("RAUC mark-good not confirmed", result.stderr)
+        self.assertEqual(self.run_log(None).returncode, 2)
+
+    def test_warn_error_failed_unit_cycle_and_rauc_failure(self):
+        result = self.run_log(
+            "<4>[    1.001] warning\n[    2.000] <3> error\n[    2.001] WARNING: driver\n"
+            "systemd[1]: sockets.target: Found ordering cycle on sshd.socket/start\n"
+            "\x1b[31m[FAILED]\x1b[0m Failed to start network\n"
+            "systemd[1]: rauc.service: Failed with result 'exit-code'.\n"
+            "BV_RAUC_MARK_GOOD result=failed check=data reason=expected_writable_btrfs\n"
+            "BV_RAUC_MARK_GOOD result=ok\n"
+        )
+        self.assertEqual(result.returncode, 1)
+        for issue in ("kernel error or warning", "failed unit"):
+            self.assertEqual(result.stderr.count(issue), 3 if issue.startswith("kernel") else 2)
+        self.assertIn("systemd ordering cycle", result.stderr)
+        self.assertIn("RAUC health check failed", result.stderr)
+        self.assertNotIn("not confirmed", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

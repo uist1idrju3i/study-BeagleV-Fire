@@ -5,6 +5,7 @@ import hashlib
 import os
 from pathlib import Path
 import stat
+from subprocess import run
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -182,6 +183,56 @@ class ProvisionTest(unittest.TestCase):
         for node in ("/dev/mmcblk0p1", "/dev/sda", "/dev/disk/by-label/foo"):
             with self.subTest(node=node), self.assertRaisesRegex(ValueError, "whole native eMMC"):
                 provision(node, Path("unused"), Path("unused"), True)
+
+
+class BootHealthTest(unittest.TestCase):
+    helper = (Path(__file__).resolve().parent.parent /
+              "meta-beaglev-rt/recipes-core/rauc/files/bv-rauc-mark-good")
+
+    def run_health(self, failure=""):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            stub = root / "findmnt"
+            stub.write_text("""#!/bin/sh
+case ${0##*/} in
+    findmnt)
+        case " $* " in
+            *' --mountpoint / '*) [ "$FAILURE" != rootfs ] && printf '%s\n' 253:0 ;;
+            *' --mountpoint /data '*) [ "$FAILURE" != data ] ;;
+            *) exit 1 ;;
+        esac ;;
+    cat) [ "$FAILURE" != mapper ] && printf '%s\n' bv-root ;;
+    systemctl) [ "$3" != "$FAILURE" ] ;;
+    rauc) [ "$*" = 'status mark-good' ] || exit 1
+        printf '%s\n' called > "$CALL_LOG"
+        [ "$FAILURE" != rauc ] ;;
+esac
+""")
+            stub.chmod(0o755)
+            for command in ("cat", "systemctl", "rauc"):
+                (root / command).symlink_to(stub)
+            calls = root / "called"
+            result = run(["sh", self.helper], capture_output=True, text=True,
+                         env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}",
+                              "FAILURE": failure, "CALL_LOG": str(calls)})
+            return result, calls.exists()
+
+    def test_healthy_boot_confirms_slot(self):
+        result, called = self.run_health()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(called)
+        self.assertIn("result=ok", result.stdout)
+
+    def test_unhealthy_boot_leaves_slot_unconfirmed(self):
+        for failure in ("rootfs", "mapper", "data", "rauc.service", "systemd-networkd.service",
+                        "unbound.service", "chronyd.service", "sshd.socket", "beaglev-rt-led.service", "rauc"):
+            with self.subTest(failure=failure):
+                result, called = self.run_health(failure)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(called, failure == "rauc")
+                check = "rootfs" if failure == "mapper" else failure
+                self.assertIn(f"result=failed check={check} reason=", result.stderr)
+                self.assertNotIn("result=ok", result.stdout)
 
 
 if __name__ == "__main__":

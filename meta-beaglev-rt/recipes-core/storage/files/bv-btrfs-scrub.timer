@@ -1,0 +1,9 @@
+[Unit]
+Description=Schedule a monthly scrub of BeagleV-Fire persistent data
+
+[Timer]
+OnCalendar=monthly
+RandomizedDelaySec=6h
+
+[Install]
+WantedBy=timers.target

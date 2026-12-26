@@ -1,10 +1,13 @@
 FILESEXTRAPATHS:prepend := "${THISDIR}/files:"
-SRC_URI = "file://system.conf file://fw_env.config file://10-bv-data.conf ${BV_RAUC_KEYRING_URI}"
+SRC_URI = "file://system.conf file://fw_env.config file://10-bv-data.conf file://bv-rauc-mark-good file://bv-rauc-mark-good.service ${BV_RAUC_KEYRING_URI}"
 BV_RAUC_KEYRING_URI ?= ""
 BV_RAUC_KEYRING_URI[doc] = "file:// URI of the product's public RAUC CA PEM named keyring.pem"
 
-RDEPENDS:${PN} += "ca-certificates beaglev-rt-storage"
-FILES:${PN} += "${sysconfdir}/fw_env.config ${systemd_system_unitdir}/rauc.service.d"
+inherit systemd
+
+RDEPENDS:${PN} += "ca-certificates beaglev-rt-storage util-linux-findmnt"
+SYSTEMD_SERVICE:${PN} = "bv-rauc-mark-good.service"
+FILES:${PN} += "${sysconfdir}/fw_env.config ${systemd_system_unitdir}/rauc.service.d ${libexecdir}/bv-rauc-mark-good"
 
 do_install() {
     [ -s "${UNPACKDIR}/keyring.pem" ] || bbfatal "Set BV_RAUC_KEYRING_URI to the product CA PEM named keyring.pem"
@@ -18,4 +21,7 @@ do_install() {
     install -m 0644 "${UNPACKDIR}/keyring.pem" "${D}${sysconfdir}/rauc/keyring.pem"
     install -m 0644 "${UNPACKDIR}/fw_env.config" "${D}${sysconfdir}/fw_env.config"
     install -m 0644 "${UNPACKDIR}/10-bv-data.conf" "${D}${systemd_system_unitdir}/rauc.service.d/"
+    install -D -m 0755 "${UNPACKDIR}/bv-rauc-mark-good" "${D}${libexecdir}/bv-rauc-mark-good"
+    sed 's|@LIBEXECDIR@|${libexecdir}|g' "${UNPACKDIR}/bv-rauc-mark-good.service" \
+        > "${D}${systemd_system_unitdir}/bv-rauc-mark-good.service"
 }
