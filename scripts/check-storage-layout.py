@@ -14,6 +14,10 @@ RAUC = LAYER / "recipes-core/rauc"
 
 
 def check():
+    image = (STORAGE / "bv-ab-image.inc").read_text().splitlines()
+    need(any(line.startswith('WKS_FILE_DEPENDS:append = "') and
+             "btrfs-tools-native" in line.split('"')[1].split() for line in image),
+         "missing Wic native Btrfs tools dependency")
     wks = STORAGE / "wic/beaglev-fire-emmc-ab.wks.in"
     partitions = []
     cursor = 34 * SECTOR

@@ -3,6 +3,7 @@ IMAGE_FSTYPES = "squashfs-zst wic wic.bmap"
 IMAGE_BOOT_FILES = "bv-ab-boot.scr;boot.scr"
 WKS_FILE = "beaglev-fire-emmc-ab.wks.in"
 WKS_SEARCH_PATH:prepend := "${THISDIR}/../storage/wic:"
+WKS_FILE_DEPENDS:append = " btrfs-tools-native"
 WIC_CREATE_EXTRA_ARGS:append = " --no-fstab-update"
 
 do_image_wic[depends] += "beaglev-ab-boot:do_deploy u-boot-mchp:do_deploy util-linux-native:do_populate_sysroot"
