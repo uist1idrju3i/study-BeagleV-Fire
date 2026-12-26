@@ -1,0 +1,23 @@
+[Unit]
+Description=Log BeagleV-Fire network drop deltas
+After=systemd-networkd.service
+
+[Service]
+Type=oneshot
+ExecStart=@LIBEXECDIR@/bv-network-drops /sys /proc/net/snmp /proc/net/snmp6 ${RUNTIME_DIRECTORY}/counters
+DynamicUser=yes
+RuntimeDirectory=bv-network-drops
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallFilter=@system-service

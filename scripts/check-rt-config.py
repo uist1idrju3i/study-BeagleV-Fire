@@ -120,7 +120,7 @@ def check_network():
     contains(
         firewall, "table inet bv_firewall {",
         *(f"type filter hook {hook} priority filter; policy drop;" for hook in ("input", "forward", "output")),
-        "tcp dport 22 accept", "icmp type { 3, 11, 12 } accept", "icmpv6 type { 1, 2, 3, 4 } accept",
+        "icmp type { 3, 11, 12 } accept", "icmpv6 type { 1, 2, 3, 4 } accept",
         "ip6 hoplimit 255 icmpv6 type { 133, 134, 135, 136 } accept",
         "ip6 hoplimit 1 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept",
         "meta nfproto ipv4 udp sport 67 udp dport 68 accept", "meta nfproto ipv4 udp sport 68 udp dport 67 accept",
@@ -130,6 +130,12 @@ def check_network():
     )
     output = firewall.read_text().split("chain output {", 1)[1]
     incoming = firewall.read_text().split("chain input {", 1)[1].split("chain forward", 1)[0]
+    ssh_rules = [line.strip() for line in incoming.splitlines() if "tcp dport 22" in line]
+    require(ssh_rules == [
+        "tcp dport 22 ct state new update @ssh_v4 { ip saddr limit rate 6/minute burst 10 packets } accept",
+        "tcp dport 22 ct state new update @ssh_v6 { ip6 saddr limit rate 6/minute burst 10 packets } accept",
+        "tcp dport 22 counter drop",
+    ], "nftables: expected per-source SSH limits for both address families")
     require(all("mld2-listener-report } accept" in chain.split("ct state invalid drop", 1)[0]
                 for chain in (incoming, output)), "nftables: allow MLD before conntrack drops in both directions")
     require(output.index("tcp dport 53 drop") < output.index("ct state established,related accept")
@@ -143,7 +149,11 @@ def check_network():
         "HostKeyAlgorithms ecdsa-sha2-nistp521", "PubkeyAcceptedAlgorithms ecdsa-sha2-nistp521",
         "Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com",
         "MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com",
-        "KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com",
+        "KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com",
+        "DisableForwarding yes", "AllowTcpForwarding no", "AllowAgentForwarding no",
+        "X11Forwarding no", "PermitTunnel no", "PermitUserEnvironment no", "PermitEmptyPasswords no",
+        "LoginGraceTime 20", "MaxAuthTries 3", "MaxStartups 10:30:100",
+        "PerSourceMaxStartups 3", "PerSourceNetBlockSize 32:128", "Subsystem sftp internal-sftp",
     )
     require("ed25519" not in ssh.read_text().lower(), "sshd: Ed25519 is enabled")
     openssh = NETWORK.parent / "openssh_%.bbappend"

@@ -3,11 +3,18 @@ set -eu
 
 case "$1" in
     start)
-        if [ "$(cat /sys/block/zram0/disksize)" -eq 0 ]; then
-            printf '%s\n' zstd > /sys/block/zram0/comp_algorithm
-            printf '%s\n' 536870912 > /sys/block/zram0/disksize
+        active=$(awk '$1 == "/dev/zram0" { print $1 }' /proc/swaps)
+        if [ -n "$active" ]; then
+            exit 0
         fi
-        if ! mkswap /dev/zram0 || ! swapon -p 100 /dev/zram0; then
+        size=$(cat /sys/block/zram0/disksize)
+        if ! {
+            if [ "$size" -eq 0 ]; then
+                printf '%s\n' zstd > /sys/block/zram0/comp_algorithm &&
+                    printf '%s\n' 536870912 > /sys/block/zram0/disksize
+            fi &&
+                mkswap /dev/zram0 && swapon -p 100 /dev/zram0
+        }; then
             printf '1\n' > /sys/block/zram0/reset
             exit 1
         fi
