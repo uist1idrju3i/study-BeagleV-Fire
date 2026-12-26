@@ -83,6 +83,9 @@ jobs:
       - name: Check RT configuration
         run: python3 scripts/check-rt-config.py
 
+      - name: Check SGL configuration
+        run: python3 scripts/check-sgl-config.py
+
       - name: Test RT LED demo
         run: scripts/test-rt-led.sh
 

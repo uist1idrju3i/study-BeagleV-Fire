@@ -37,6 +37,19 @@ static _Thread_local unsigned int sleeps;
 
 int __real_clock_nanosleep(clockid_t, int, const struct timespec *, struct timespec *);
 int __real_clock_gettime(clockid_t, struct timespec *);
+int __real_fsync(int);
+
+int __wrap_fsync(int fd)
+{
+    static unsigned int calls;
+    const char *fail_at = getenv("BV_LED_FAIL_FSYNC");
+    calls++;
+    if (fail_at && calls == strtoul(fail_at, NULL, 10)) {
+        errno = EIO;
+        return -1;
+    }
+    return __real_fsync(fd);
+}
 
 int __wrap_clock_nanosleep(clockid_t clock, int flags, const struct timespec *deadline, struct timespec *remain)
 {
@@ -120,7 +133,7 @@ int gpiod_chip_get_line_offset_from_name(struct gpiod_chip *chip, const char *na
     if (!strcmp(name, "P8_PIN3_USER_LED_0"))
         return 0;
     if (!strcmp(name, "P8_PIN4_USER_LED_1"))
-        return 1;
+        return getenv("BV_LED_WRONG_OFFSET") ? 2 : 1;
     return -1;
 }
 

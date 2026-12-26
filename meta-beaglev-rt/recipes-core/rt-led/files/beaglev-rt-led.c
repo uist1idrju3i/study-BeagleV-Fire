@@ -124,25 +124,32 @@ static int parse_options(int argc, char **argv, struct options *opt)
     return optind == argc ? 0 : -1;
 }
 
+static struct gpiod_chip *open_led_chip(const char *path)
+{
+    struct gpiod_chip *chip = gpiod_chip_open(path);
+    if (!chip)
+        return NULL;
+    if (gpiod_chip_get_line_offset_from_name(chip, "P8_PIN3_USER_LED_0") == (int)offsets[0] &&
+        gpiod_chip_get_line_offset_from_name(chip, "P8_PIN4_USER_LED_1") == (int)offsets[1])
+        return chip;
+    gpiod_chip_close(chip);
+    errno = ENODEV;
+    return NULL;
+}
+
 static struct gpiod_chip *open_chip(const char *path)
 {
     if (path)
-        return gpiod_chip_open(path);
+        return open_led_chip(path);
 
     glob_t devices = {0};
     struct gpiod_chip *found = NULL;
     int status = glob("/dev/gpiochip*", 0, NULL, &devices);
     if (!status) {
         for (size_t i = 0; i < devices.gl_pathc; i++) {
-            struct gpiod_chip *chip = gpiod_chip_open(devices.gl_pathv[i]);
-            if (!chip)
-                continue;
-            if (gpiod_chip_get_line_offset_from_name(chip, "P8_PIN3_USER_LED_0") == 0 &&
-                gpiod_chip_get_line_offset_from_name(chip, "P8_PIN4_USER_LED_1") == 1) {
-                found = chip;
+            found = open_led_chip(devices.gl_pathv[i]);
+            if (found)
                 break;
-            }
-            gpiod_chip_close(chip);
         }
     }
     globfree(&devices);
@@ -337,14 +344,19 @@ static void write_histogram(FILE *file, const struct demo *d)
     fprintf(file, "%" PRId64 ",,%" PRIu64 "\n", BIN_COUNT * BIN_NS, d->histogram[BIN_COUNT]);
 }
 
-static int write_csv(const struct demo *d, const char *name, void (*write_rows)(FILE *, const struct demo *))
+struct csv_file {
+    char path[PATH_MAX];
+    char temp[PATH_MAX];
+};
+
+static int stage_csv(const struct demo *d, struct csv_file *csv, const char *name,
+                     void (*write_rows)(FILE *, const struct demo *))
 {
-    char path[PATH_MAX], temp[PATH_MAX];
-    if (snprintf(path, sizeof(path), "%s/%s.csv", d->opt.csv_dir, name) >= (int)sizeof(path) ||
-        snprintf(temp, sizeof(temp), "%s/.%s.XXXXXX", d->opt.csv_dir, name) >= (int)sizeof(temp))
+    if (snprintf(csv->path, sizeof(csv->path), "%s/%s.csv", d->opt.csv_dir, name) >= (int)sizeof(csv->path) ||
+        snprintf(csv->temp, sizeof(csv->temp), "%s/.%s.XXXXXX", d->opt.csv_dir, name) >= (int)sizeof(csv->temp))
         return ENAMETOOLONG;
 
-    int fd = mkstemp(temp);
+    int fd = mkstemp(csv->temp);
     if (fd < 0)
         return errno;
     int error = 0;
@@ -359,10 +371,27 @@ static int write_csv(const struct demo *d, const char *name, void (*write_rows)(
         if (fclose(file) && !error)
             error = errno;
     }
-    if (!error && rename(temp, path))
-        error = errno;
     if (error)
-        unlink(temp);
+        unlink(csv->temp);
+    return error;
+}
+
+static int write_csv(const struct demo *d)
+{
+    struct csv_file samples, histogram;
+    int error = stage_csv(d, &samples, "samples", write_samples);
+    if (error)
+        return error;
+
+    error = stage_csv(d, &histogram, "histogram", write_histogram);
+    if (!error) {
+        if (rename(samples.temp, samples.path) || rename(histogram.temp, histogram.path))
+            error = errno;
+        if (error)
+            unlink(histogram.temp);
+    }
+    if (error)
+        unlink(samples.temp);
     return error;
 }
 
@@ -440,12 +469,9 @@ off:;
     gpiod_line_request_release(d->request);
     munlockall();
     if (started) {
-        int samples_error = write_csv(d, "samples", write_samples);
-        int histogram_error = write_csv(d, "histogram", write_histogram);
-        if (samples_error)
-            status = report("write samples.csv", samples_error);
-        if (histogram_error)
-            status = report("write histogram.csv", histogram_error);
+        error = write_csv(d);
+        if (error)
+            status = report("export samples.csv and histogram.csv", error);
     }
     return status;
 }

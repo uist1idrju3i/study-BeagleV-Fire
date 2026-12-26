@@ -1,0 +1,10 @@
+header:
+  version: 20
+
+repos:
+  meta-sgl:
+    path: layers/meta-sgl
+    url: https://github.com/space-grade-linux/meta-sgl.git
+    commit: f5a226c6e6ce0bd323ac857c69ab7f0939a623a4
+    layers:
+      meta-sgl-core:
