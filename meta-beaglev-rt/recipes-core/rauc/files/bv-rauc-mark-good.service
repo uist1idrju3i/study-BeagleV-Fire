@@ -11,6 +11,7 @@ StandardError=journal+console
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 ProtectSystem=strict
+ReadWritePaths=-/data
 ProtectHome=yes
 PrivateTmp=yes
 ProtectKernelLogs=yes
