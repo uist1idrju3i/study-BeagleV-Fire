@@ -6,6 +6,7 @@ table inet bv_firewall {
         type filter hook input priority filter; policy drop;
 
         iifname "lo" accept
+        ip6 hoplimit 1 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
         ct state invalid drop
         ct state established,related accept
 
@@ -28,6 +29,7 @@ table inet bv_firewall {
         oifname "lo" accept
         udp dport 53 drop
         tcp dport 53 drop
+        ip6 hoplimit 1 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
         ct state invalid drop
         ct state established,related accept
 

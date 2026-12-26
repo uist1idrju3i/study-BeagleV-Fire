@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+
+import argparse
+from configparser import ConfigParser
+from pathlib import Path
+import shlex
+import sys
+
+from bv_emmc import HSS_TYPE, LAYOUT, MIN_DISK, MIN_TAIL, MIB, SECTOR, layout, need, read_gpt
+
+LAYER = Path(__file__).resolve().parent.parent / "meta-beaglev-rt"
+STORAGE = LAYER / "recipes-core/storage"
+RAUC = LAYER / "recipes-core/rauc"
+
+
+def check():
+    image = (STORAGE / "bv-ab-image.inc").read_text().splitlines()
+    need(any(line.startswith('WKS_FILE_DEPENDS:append = "') and
+             "btrfs-tools-native" in line.split('"')[1].split() for line in image),
+         "missing Wic native Btrfs tools dependency")
+    wks = STORAGE / "wic/beaglev-fire-emmc-ab.wks.in"
+    partitions = []
+    cursor = 34 * SECTOR
+    commands = [shlex.split(line, comments=True) for line in wks.read_text().splitlines()]
+    need(commands[-1] == ["bootloader", "--ptable", "gpt"], "Wic must create GPT")
+    for tokens in (tokens for tokens in commands[:-1] if tokens):
+        need(tokens[0] == "part", "unexpected Wic directive")
+        args = {}
+        it = iter(tokens[1:])
+        for token in it:
+            if token.startswith("--"):
+                key, delim, value = token[2:].partition("=")
+                if key != "active":
+                    args[key] = value if delim else next(it)
+        align = int(args.get("align", "1")) * 1024
+        cursor = (cursor + align - 1) // align * align
+        if "offset" in args:
+            offset = int(args["offset"].removesuffix("M")) * MIB
+            need(offset >= cursor, "overlapping Wic offset")
+            cursor = offset
+        name = args["part-name"]
+        size = int(args["fixed-size"].removesuffix("M"))
+        need(cursor % MIB == 0, f"unexpected alignment: {name}")
+        if name == "bv-hss":
+            need(args.get("part-type", "").lower() == HSS_TYPE, "wrong HSS GUID")
+        if name == "bv-data":
+            need("/data" in tokens and args["fstype"] == "btrfs", "missing Btrfs /data")
+        partitions.append((name, cursor // MIB, size))
+        cursor += size * MIB
+    need(tuple(partitions) == LAYOUT, "Wic geometry differs from the provisioner")
+    need(MIN_DISK - 33 * SECTOR - cursor >= MIN_TAIL, "Wic exhausts minimum eMMC tail")
+
+    conf = ConfigParser()
+    conf.read(RAUC / "files/system.conf")
+    for index, letter in enumerate(("a", "b")):
+        root = f"rootfs.{index}"
+        need(conf[f"slot.{root}"]["bootname"] == letter.upper(), "inconsistent RAUC boot name")
+        for slot, label in (("rootfs", "root"), ("boot", "boot"), ("verity", "verity")):
+            section = conf[f"slot.{slot}.{index}"]
+            need(section["device"] == f"/dev/disk/by-partlabel/bv-{label}-{letter}" and
+                 section["type"] == "raw" and (slot == "rootfs" or section["parent"] == root),
+                 "inconsistent RAUC slot")
+    need(conf["system"]["bootloader"] == "uboot" and conf["system"]["bundle-formats"] == "verity"
+         and conf["streaming"]["tls-ca"] == "/etc/ssl/certs/ca-certificates.crt",
+         "missing RAUC U-Boot or streaming trust configuration")
+
+    fwenv = (RAUC / "files/fw_env.config").read_text().splitlines()
+    ub = LAYER / "recipes-bsp/u-boot/files/bv-ab-env.cfg"
+    config = dict(line.split("=", 1) for line in ub.read_text().splitlines() if line.startswith("CONFIG_"))
+    for line, setting in zip(fwenv, ("CONFIG_ENV_OFFSET", "CONFIG_ENV_OFFSET_REDUND"), strict=True):
+        dev, offset, size = line.split()
+        need(dev == "/dev/disk/by-partlabel/bv-env" and
+             int(config[setting], 0) == 80 * MIB + int(offset, 0) and
+             int(config["CONFIG_ENV_SIZE"], 0) == int(size, 0) and
+             int(offset, 0) + int(size, 0) <= 4 * MIB, "U-Boot env offset/size mismatch")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--image", type=Path, help="also validate a generated uncompressed Wic image")
+    args = parser.parse_args()
+    try:
+        check()
+        if args.image:
+            layout(read_gpt(str(args.image.resolve())), args.image.stat().st_size)
+            print("Storage layout: generated Wic GPT verified")
+    except (OSError, KeyError, ValueError) as error:
+        sys.exit(f"Storage layout: {error}")
+    print("Storage layout: GPT A/B, U-Boot env, RAUC, Btrfs, and >=512 MiB free tail passed")

@@ -27,7 +27,7 @@ BeagleV-Fire（Rev A）は Microchip PolarFire SoC `MPFS025T-FCVG484E` を搭載
 | BSP レイヤー | `linux4microchip/meta-mchp`（`linux4microchip-2026.10.1`） | `meta-mchp-polarfire-soc-bsp` + `meta-mchp-polarfire-soc-community` |
 | マシン定義 | `MACHINE = "beaglev-fire"` | `mpfs-beaglev-fire.dtb`、`beaglev_fire_defconfig` |
 | Linux カーネル | `linux-mchp` 6.18.54 + `CONFIG_PREEMPT_RT=y` | Linux 6.12 以降で RISC-V の `PREEMPT_RT` はメインライン化済み |
-| ブート構成 | HSS -> U-Boot（2026.07-mchp） -> FIT Image | eMMC 上の Wic イメージ（`mpfs-rootfs.wks`） |
+| ブート構成 | HSS -> U-Boot（2026.07-mchp） -> FIT Image | 標準イメージは BSP の Wic、RT イメージは [eMMC A/B 構成](docs/storage-rauc.md) |
 
 ## 開発計画
 
@@ -37,7 +37,7 @@ BeagleV-Fire（Rev A）は Microchip PolarFire SoC `MPFS025T-FCVG484E` を搭載
 | フェーズ 1 | `kas` による `beaglev-fire` 標準イメージのビルド基盤と静的検査 CI の構築 |
 | フェーズ 2 | `CONFIG_PREEMPT_RT=y` カーネルフラグメントと `rt-tests` を含む RT イメージの構築 |
 | フェーズ 3 | 実機での `cyclictest` 遅延測定と CPU 分離・IRQ チューニングの記録 |
-| フェーズ 4 | FPGA Gateware（P8/P9、APB/AXI）との連携と初期書込み・復旧手順の整備 |
+| フェーズ 4 | eMMC A/B・dm-verity・RAUC オンライン／オフライン更新と初期書込み |
 
 ## ドキュメントと出典
 

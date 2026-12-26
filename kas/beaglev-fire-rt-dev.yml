@@ -8,3 +8,5 @@ target: beaglev-rt-image-dev
 local_conf_header:
   build-directory: |
     TMPDIR = "${TOPDIR}/tmp-rt-dev"
+    BV_RAUC_COMPATIBLE = "beaglev-fire-rt-dev"
+    BV_RAUC_IMAGE = "beaglev-rt-image-dev"

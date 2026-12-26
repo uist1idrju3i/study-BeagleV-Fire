@@ -3,6 +3,7 @@ header:
   includes:
     - kas/yocto/wrynose.yml
     - kas/bsp/mchp.yml
+    - kas/product/rauc.yml
 
 machine: beaglev-fire
 distro: mchp-distro
@@ -14,5 +15,8 @@ repos:
 
 local_conf_header:
   beaglev-rt: |
-    DISTRO_FEATURES:append = " ipv6 systemd-resolved"
+    DISTRO_FEATURES:append = " ipv6 systemd-resolved rauc"
     PACKAGECONFIG:remove:pn-systemd = "timesyncd"
+    MCHP_FEATURES:remove = "mchp-autoresize"
+    BV_RAUC_COMPATIBLE = "beaglev-fire-rt"
+    BV_RAUC_IMAGE = "beaglev-rt-image"

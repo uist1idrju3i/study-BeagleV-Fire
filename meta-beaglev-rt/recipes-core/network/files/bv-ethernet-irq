@@ -14,18 +14,20 @@ mac_irq() {
 read_mac_irqs() {
     interrupts=$1/bus/platform/devices/$mac/of_node/interrupts
     [ -r "$interrupts" ] || return 1
-    octets=$(od -An -v -tu1 "$interrupts") || return 1
+    octets=$(LC_ALL=C od -b -v "$interrupts") || return 1
     printf '%s\n' "$octets" | awk '
         {
-            for (i = 1; i <= NF; i++) {
-                cell = 256 * cell + $i
+            for (i = 2; i <= NF; i++) {
+                byte = 64 * substr($i, 1, 1) + 8 * substr($i, 2, 1) + substr($i, 3, 1)
+                cell = 256 * cell + byte
                 if (++bytes == 4) {
                     printf "%.0f\n", cell
+                    cells++
                     bytes = cell = 0
                 }
             }
         }
-        END { if (bytes || NR == 0) exit 1 }
+        END { if (bytes || !cells) exit 1 }
     '
 }
 

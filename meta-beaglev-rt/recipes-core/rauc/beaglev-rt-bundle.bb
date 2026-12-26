@@ -1,0 +1,16 @@
+SUMMARY = "BeagleV-Fire A/B update bundle"
+LICENSE = "MIT"
+LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
+
+inherit bundle
+
+RAUC_BUNDLE_COMPATIBLE = "${BV_RAUC_COMPATIBLE}"
+RAUC_BUNDLE_FORMAT = "verity"
+RAUC_BUNDLE_SLOTS = "rootfs verity boot"
+
+RAUC_SLOT_rootfs = "${BV_RAUC_IMAGE}"
+RAUC_SLOT_rootfs[file] = "${BV_RAUC_IMAGE}-${MACHINE}.rootfs.rootfs.img"
+RAUC_SLOT_verity = "${BV_RAUC_IMAGE}"
+RAUC_SLOT_verity[file] = "${BV_RAUC_IMAGE}-${MACHINE}.rootfs.verity.img"
+RAUC_SLOT_boot = "${BV_RAUC_IMAGE}"
+RAUC_SLOT_boot[file] = "${BV_RAUC_IMAGE}-${MACHINE}.rootfs.boot.img"

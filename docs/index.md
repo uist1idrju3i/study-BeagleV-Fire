@@ -44,7 +44,7 @@ FPGA ファブリックと MSS（Microprocessor Subsystem）のピン割り当�
 | フェーズ 1 | `kas` 構成、Yocto 標準ビルド手順、静的検査 CI | 未着手 |
 | フェーズ 2 | `PREEMPT_RT` カーネル構成とドライバ互換性検証 | 未着手 |
 | フェーズ 3 | `cyclictest` による遅延測定と CPU 分離・IRQ チューニング | 未着手 |
-| フェーズ 4 | eMMC 初期書込み（DFU）、復旧手順、Gateware 連携 | 未着手 |
+| フェーズ 4 | [eMMC A/B・RAUC 更新・初期書込み](storage-rauc.md) | 実機検証前 |
 
 ## 公式リンク
 
