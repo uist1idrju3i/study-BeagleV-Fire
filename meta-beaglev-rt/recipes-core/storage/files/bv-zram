@@ -4,7 +4,7 @@ set -eu
 case "$1" in
     start)
         if [ "$(cat /sys/block/zram0/disksize)" -eq 0 ]; then
-            printf '%s\n' lz4 > /sys/block/zram0/comp_algorithm
+            printf '%s\n' zstd > /sys/block/zram0/comp_algorithm
             printf '%s\n' 536870912 > /sys/block/zram0/disksize
         fi
         if ! mkswap /dev/zram0 || ! swapon -p 100 /dev/zram0; then
