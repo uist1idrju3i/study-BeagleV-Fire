@@ -1,5 +1,5 @@
 FILESEXTRAPATHS:prepend := "${THISDIR}/files:"
-SRC_URI:append = " file://10-bv-ssh-data.conf file://10-bv-ssh-hostkeys.conf"
+SRC_URI:append = " file://10-bv-ssh-data.conf file://10-bv-ssh-hostkeys.conf file://10-bv-ssh-limits.conf"
 
 PACKAGECONFIG:remove = "hostkey-ed25519 hostkey-rsa systemd-sshd-service-mode"
 PACKAGECONFIG:append = " hostkey-ecdsa systemd-sshd-socket-mode"
@@ -14,4 +14,6 @@ do_install:append() {
         ${D}${systemd_system_unitdir}/sshdgenkeys.service.d/10-bv-ssh-data.conf
     install -D -m 0644 ${UNPACKDIR}/10-bv-ssh-hostkeys.conf \
         ${D}${systemd_system_unitdir}/sshd@.service.d/10-bv-ssh-hostkeys.conf
+    install -D -m 0644 ${UNPACKDIR}/10-bv-ssh-limits.conf \
+        ${D}${systemd_system_unitdir}/sshd.socket.d/10-bv-ssh-limits.conf
 }

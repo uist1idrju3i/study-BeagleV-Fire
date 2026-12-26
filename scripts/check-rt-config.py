@@ -160,6 +160,7 @@ def check_network():
     contains(openssh,
              'OPENSSH_HOST_KEY_DIR_READONLY_CONFIG = "/data/ssh"',
              '${D}${systemd_system_unitdir}/sshdgenkeys.service.d/10-bv-ssh-data.conf',
+             '${D}${systemd_system_unitdir}/sshd.socket.d/10-bv-ssh-limits.conf',
              '${D}${systemd_system_unitdir}/sshd@.service.d/10-bv-ssh-hostkeys.conf')
     require("sshd.socket.d/10-bv-ssh-hostkeys.conf" not in openssh.read_text(),
             "sshd: the listening socket must not require host key generation")
@@ -171,6 +172,9 @@ def check_network():
     connection = read_ini(NETWORK / "10-bv-ssh-hostkeys.conf")["Unit"]
     require(connection["Requires"] == connection["After"] == "sshdgenkeys.service",
             "sshd: connections must wait for successful host key generation")
+    limits = read_ini(NETWORK / "10-bv-ssh-limits.conf")["Socket"]
+    require(limits["MaxConnections"] == "10" and limits["MaxConnectionsPerSource"] == "3",
+            "sshd: the accepting socket must limit concurrent connections globally and per source")
 
 
 def check_irq():
