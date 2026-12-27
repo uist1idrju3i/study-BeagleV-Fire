@@ -1,25 +1,28 @@
-# 開発用の鍵
+# 学習用の共通鍵
 
-`beaglev-fire-rt-dev` の学習と開発にだけ使う鍵をこのディレクトリに置きます。
+`beaglev-fire-rt-dev`、`beaglev-fire-rt-release`、`beaglev-fire-rt-sgl` で共用する鍵をこのディレクトリに置きます。
 
-- `ssh/`: `beagle-admin` の SSH 鍵
-- `rauc/`: RAUC の署名鍵、署名証明書、ルート CA の鍵と証明書
+- `dev_ssh_ecdsa_p521` / `dev_ssh_ecdsa_p521.pub`: `beagle-admin` の SSH 鍵
+- `dev-ca.key.pem` / `dev-ca.cert.pem`: RAUC の root CA の鍵と証明書
+- `dev-rauc.key.pem` / `dev-rauc.cert.pem`: RAUC の署名鍵と署名証明書
 
-秘密鍵は Git に追加しません。`beaglev-fire-rt-release` では、このディレクトリの鍵や証明書を使いません。
+ファイル名の `dev` は初期の命名です。現在は SSH 公開鍵、RAUC root CA、RAUC 署名鍵のすべてを全構成で共用します。秘密鍵は Git に追加しません。
 
-## 開発用の鍵を用意する
+このリポジトリは学習用のため鍵管理を簡単にしています。共用鍵が漏洩すると、全構成への SSH ログインや全構成向け更新バンドルの署名に影響します。製品用途では、構成ごとに SSH 鍵、RAUC root CA、署名鍵を分けてください。
 
-次のコマンドはリポジトリのルートで一度だけ実行し、秘密鍵にはパスフレーズを設定します。公開鍵と証明書もコミット対象外です。開発イメージだけが SSH 公開鍵を読み込みます。RAUC の CA と署名鍵は[開発版のビルド手順](../docs/storage-rauc.md#ビルドと署名)に従って開発ビルドにだけ渡してください。リリース版と SGL 版には別の CA を使用します。
+## 共通鍵を用意する
+
+次のコマンドはリポジトリのルートで一度だけ実行し、秘密鍵にはパスフレーズを設定します。公開鍵と証明書もコミット対象外です。全イメージが同じ SSH 公開鍵を読み込みます。RAUC の CA と署名鍵は[ビルド手順](../docs/storage-rauc.md#ビルドと署名)に従って全構成のビルドに渡してください。
 
 ```sh
 umask 077
 ssh-keygen -t ecdsa -b 521 -f key/dev_ssh_ecdsa_p521
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:secp521r1 -aes-256-cbc -out key/dev-ca.key.pem
 openssl req -new -x509 -sha512 -days 3650 -key key/dev-ca.key.pem \
-  -subj '/CN=BeagleV-Fire Dev Root CA' -addext 'basicConstraints=critical,CA:TRUE,pathlen:0' \
+  -subj '/CN=BeagleV-Fire Study Root CA' -addext 'basicConstraints=critical,CA:TRUE,pathlen:0' \
   -addext 'keyUsage=critical,keyCertSign,cRLSign' -out key/dev-ca.cert.pem
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:secp521r1 -aes-256-cbc -out key/dev-rauc.key.pem
-openssl req -new -sha512 -key key/dev-rauc.key.pem -subj '/CN=BeagleV-Fire Dev RAUC Signer' |
+openssl req -new -sha512 -key key/dev-rauc.key.pem -subj '/CN=BeagleV-Fire Study RAUC Signer' |
   openssl x509 -req -sha512 -days 365 -CA key/dev-ca.cert.pem -CAkey key/dev-ca.key.pem \
     -extfile /dev/fd/3 -out key/dev-rauc.cert.pem 3<<'EOF'
 basicConstraints=critical,CA:FALSE
@@ -28,9 +31,9 @@ extendedKeyUsage=codeSigning
 EOF
 ```
 
-## 開発用バンドルを非対話でビルドする
+## 共通鍵でバンドルを非対話でビルドする
 
-BitBake の `do_bundle` にはパスフレーズを入力する端末がありません。保管用の暗号化鍵を `RAUC_KEY_FILE` に直接指定せず、ビルド開始前に開発用署名鍵だけを復号します。復号先には RAM 上の作業ディレクトリを使い、終了時に削除してください。CA の秘密鍵はコンテナに渡しません。
+BitBake の `do_bundle` にはパスフレーズを入力する端末がありません。保管用の暗号化鍵を `RAUC_KEY_FILE` に直接指定せず、ビルド開始前に共通署名鍵だけを復号します。復号先には RAM 上の作業ディレクトリを使い、終了時に削除してください。CA の秘密鍵はコンテナに渡しません。
 
 次の例は Linux ホストで実行します。`openssl pkey` がパスフレーズを尋ねるのは BitBake の起動前だけです。
 
@@ -55,4 +58,6 @@ BitBake の `do_bundle` にはパスフレーズを入力する端末があり�
 )
 ```
 
-この方法は開発用の署名鍵だけが対象です。リリース・SGL の署名鍵や CA の秘密鍵には使わないでください。パスフレーズを kas や BitBake の設定、コマンド引数、ログに残さないでください。
+release では `kas/beaglev-fire-rt-release.yml`、SGL では `kas/beaglev-fire-rt-sgl.yml` を指定します。署名鍵と CA は同じものを使えます。更新互換名は構成ごとに異なるため、生成したバンドルを間違った構成へ適用することは RAUC が拒否します。ただし、同じ署名鍵を使う以上、compatible 名は鍵漏洩に対する境界ではありません。
+
+この方法は学習用の共通署名鍵だけが対象です。製品用途の署名鍵や CA の秘密鍵には使わないでください。パスフレーズを kas や BitBake の設定、コマンド引数、ログに残さないでください。

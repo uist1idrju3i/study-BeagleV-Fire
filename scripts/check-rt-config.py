@@ -237,7 +237,16 @@ def check_kas():
     check_ramoops(kas / "product/beaglev-fire-rt.yml")
     image = LAYER / "recipes-core/images/beaglev-rt-image.bb"
     contains(image, 'NO_RECOMMENDATIONS = "1"',
-             'IMAGE_INSTALL:append = " libseccomp ncurses-terminfo-base"')
+             'IMAGE_INSTALL:append = " libseccomp ncurses-terminfo-base"',
+             'BV_SHARED_SSH_PUBLIC_KEY := "${THISDIR}/../../../key/dev_ssh_ecdsa_p521.pub"',
+             'ROOTFS_POSTPROCESS_COMMAND:append = " bv_install_shared_ssh_key;"',
+             'do_rootfs[file-checksums] += "${BV_SHARED_SSH_PUBLIC_KEY}:True"')
+    dev_image = LAYER / "recipes-core/images/beaglev-rt-image-dev.bb"
+    contains(dev_image, "require beaglev-rt-image.bb")
+    dev_text = dev_image.read_text()
+    require("chronyc" not in dev_text, "dev image must not include chronyc")
+    require("BV_DEV_SSH_PUBLIC_KEY" not in dev_text and "bv_install_dev_ssh_key" not in dev_text,
+            "dev image must use the shared SSH key hook from the base image")
     for variant, image in (("dev", "beaglev-rt-image-dev"), ("release", "beaglev-rt-image")):
         contains(kas / f"beaglev-fire-rt-{variant}.yml", "target: " + image,
                  "- kas/product/beaglev-fire-rt.yml", 'TMPDIR = "${TOPDIR}/tmp-rt-' + variant + '"')
