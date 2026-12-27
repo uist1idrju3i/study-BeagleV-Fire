@@ -23,6 +23,16 @@ def check():
          "SquashFS must use zstd level 22 and preserve optional sorting")
     kernel = (STORAGE / "files/bv-storage.cfg").read_text().splitlines()
     need("CONFIG_BTRFS_FS_POSIX_ACL=y" in kernel, "Btrfs must support POSIX ACLs for persistent journals")
+    need({"CONFIG_BLK_DEV_INITRD=y", "CONFIG_RD_GZIP=y", "CONFIG_RD_ZSTD=y"} <= set(kernel),
+         "the kernel must unpack both zstd and gzip initramfs archives")
+    initramfs = (LAYER / "recipes-core/images/beaglev-verity-initramfs.bb").read_text().splitlines()
+    need({'IMAGE_FSTYPES = "cpio.zst"', 'ZSTD_COMPRESSION_LEVEL = "22"',
+          'ZSTD_DEFAULTS = "--threads=${ZSTD_THREADS} --ultra -${ZSTD_COMPRESSION_LEVEL} --zstd=wlog=27"'} <= set(initramfs),
+         "initramfs must use zstd level 22 with a bounded window")
+    fit = (LAYER / "recipes-kernel/linux/linux-yocto-fitimage.bbappend").read_text().splitlines()
+    need({'INITRAMFS_IMAGE:beaglev-fire = "beaglev-verity-initramfs"',
+          'FIT_SUPPORTED_INITRAMFS_FSTYPES:beaglev-fire = "cpio.zst"'} <= set(fit),
+         "BeagleV-Fire FIT must use the zstd initramfs without falling back to stale archives")
     wks = STORAGE / "wic/beaglev-fire-emmc-ab.wks.in"
     partitions = []
     cursor = 34 * SECTOR
