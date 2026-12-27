@@ -1,5 +1,7 @@
 # study-BeagleV-Fire
 
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/uist1idrju3i/study-BeagleV-Fire)
+
 BeagleV-Fire 向けに、Yocto Project でリアルタイム Linux（`PREEMPT_RT`）を構築・検証するプロジェクトです。
 
 ドキュメントは [GitHub Pages（`docs/`）](docs/index.md) で公開します。
