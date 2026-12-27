@@ -8,7 +8,7 @@ A/B で共有する `/data` は Btrfs です。RAUC の状態は `/data/rauc` �
 
 ## ビルドと署名
 
-開発用とリリース用の CA・署名鍵を分けます。署名鍵は Git や対象イメージに含めません。以下は開発用の例です。ビルドに使うローカルディレクトリには、公開 CA の `keyring.pem`、署名証明書の `signer.cert.pem`、署名用の `signer.key.pem` と、次の `bv-local.conf` を用意します。
+このリポジトリは学習用のため、RAUC の root CA・署名鍵・SSH 公開鍵を開発版・リリース版・SGL 版で共用します。署名鍵は Git や対象イメージに含めません。ビルドに使うローカルディレクトリには、公開 CA の `keyring.pem`、署名証明書の `signer.cert.pem`、署名用の `signer.key.pem` と、次の `bv-local.conf` を用意します。
 
 ```bitbake
 BV_RAUC_KEYRING_URI = "file:///run/bv-signing/keyring.pem"
@@ -24,9 +24,11 @@ RAUC_KEY_FILE = "/run/bv-signing/signer.key.pem"
   -c 'bitbake -R /run/bv-signing/bv-local.conf beaglev-rt-image-dev beaglev-rt-bundle'
 ```
 
-リリース用は `kas/beaglev-fire-rt-release.yml` と `beaglev-rt-image` を指定します。更新互換名は開発用が `beaglev-fire-rt-dev`、リリース用が `beaglev-fire-rt` です。
+リリース用は `kas/beaglev-fire-rt-release.yml` と `beaglev-rt-image` を指定します。更新互換名は開発用が `beaglev-fire-rt-dev`、リリース用が `beaglev-fire-rt` です。署名鍵と root CA は開発用と同じものを使えます。
 
-Space Grade Linux 版は `kas/beaglev-fire-rt-sgl.yml` と `beaglev-rt-image-sgl` を指定します。更新互換名は `beaglev-fire-rt-sgl` です。基盤のコンパイル保護と SPDX 出力に加え、カーネル監査と `auditd` を有効にします。宇宙用途の認証や適合性を保証するものではありません。
+Space Grade Linux 版は `kas/beaglev-fire-rt-sgl.yml` と `beaglev-rt-image-sgl` を指定します。更新互換名は `beaglev-fire-rt-sgl` です。署名鍵と root CA は開発用・リリース用と同じものを使えます。基盤のコンパイル保護と SPDX 出力に加え、カーネル監査と `auditd` を有効にします。宇宙用途の認証や適合性を保証するものではありません。
+
+更新互換名は構成ごとに異なるため、誤った構成へのバンドル適用は RAUC が拒否します。ただし、root CA と署名鍵を共用する以上、互換名は鍵漏洩に対する境界ではありません。製品用途では構成ごとに root CA と署名鍵を分けてください。
 
 ## 初期書込み
 
