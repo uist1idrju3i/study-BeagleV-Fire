@@ -176,6 +176,15 @@ def check_network():
     require(limits["MaxConnections"] == "10" and limits["MaxConnectionsPerSource"] == "3",
             "sshd: the accepting socket must limit concurrent connections globally and per source")
 
+    drops = read_ini(NETWORK / "bv-network-drops.service")
+    require(set(drops["Unit"]["After"].split()) == {"systemd-networkd.service", "multi-user.target"}
+            and drops["Service"]["RuntimeDirectoryPreserve"] == "yes",
+            "network drops: sample after normal boot and preserve the previous counters")
+    timer = read_ini(NETWORK / "bv-network-drops.timer")
+    require(timer["Timer"]["OnBootSec"] == timer["Timer"]["OnUnitInactiveSec"] == "1min"
+            and timer["Install"]["WantedBy"] == "timers.target",
+            "network drops: use the one-minute timer without directly enabling the service")
+
 
 def check_irq():
     mac = "20110000.ethernet"

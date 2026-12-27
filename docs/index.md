@@ -34,6 +34,8 @@ HSS (eNVM / SPI Flash)
 
 FPGA ファブリックと MSS（Microprocessor Subsystem）のピン割り当てや APB/AXI ペリフェラルは Gateware が定義します。カーネルは `linux-mchp_6.18.bb`（Linux 6.18.54）に `CONFIG_PREEMPT_RT=y` のフラグメントを適用する計画です。
 
+通信ドロップ監視は `multi-user.target` の到達後に実行します。以降は、前回の計測が終わってから 1 分後に次の計測を予約します。
+
 ## 開発計画とドキュメント構成（予定）
 
 今後のフェーズに合わせて、以下の文書を `docs/` 配下へ順次追加します。
