@@ -18,6 +18,11 @@ def check():
     need(any(line.startswith('WKS_FILE_DEPENDS:append = "') and
              "btrfs-tools-native" in line.split('"')[1].split() for line in image),
          "missing Wic native Btrfs tools dependency")
+    need(any(line.startswith('EXTRA_IMAGECMD:squashfs-zst:append = " -Xcompression-level 22${@')
+             and "if d.getVar('BV_SQUASHFS_SORT_FILE') else ''" in line for line in image),
+         "SquashFS must use zstd level 22 and preserve optional sorting")
+    kernel = (STORAGE / "files/bv-storage.cfg").read_text().splitlines()
+    need("CONFIG_BTRFS_FS_POSIX_ACL=y" in kernel, "Btrfs must support POSIX ACLs for persistent journals")
     wks = STORAGE / "wic/beaglev-fire-emmc-ab.wks.in"
     partitions = []
     cursor = 34 * SECTOR
@@ -83,6 +88,9 @@ def check():
     need(set(flush["Unit"]["RequiresMountsFor"].split()) >= {"/data", "/var/volatile"}
          and "systemd-tmpfiles --create" in flush["Service"]["ExecStartPre"],
          "journal flush must prepare its persistent path after the mounts")
+    pstore = (STORAGE / "files/10-bv-pstore-data.conf").read_text().splitlines()
+    need("ExecStartPre=-@LIBEXECDIR@/bv-pstore-count /sys/fs/pstore" in pstore,
+         "pstore must count entries before archival without blocking recovery on count failure")
 
     conf = ConfigParser()
     conf.read(RAUC / "files/system.conf")

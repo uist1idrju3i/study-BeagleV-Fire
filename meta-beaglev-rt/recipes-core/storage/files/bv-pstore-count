@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+
+dir=$1
+if [ ! -d "$dir" ] || [ ! -r "$dir" ] || [ ! -x "$dir" ]; then
+    printf 'BV_PSTORE: cannot read %s\n' "$dir" >&2
+    exit 1
+fi
+
+count=0
+for entry in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    count=$((count + 1))
+done
+printf 'BV_PSTORE entries=%s\n' "$count"
