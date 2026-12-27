@@ -202,5 +202,36 @@ mount() {
         self.assertEqual(self.target.read_text(), "")
 
 
+class PstoreCountTest(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.source = Path(temp.name)
+
+    def count(self, source):
+        return subprocess.run(["sh", CORE / "storage/files/bv-pstore-count", source],
+                              capture_output=True, text=True)
+
+    def test_counts_records_without_removing_them(self):
+        names = ("dmesg-ramoops-0", "console-ramoops-0", "pmsg-ramoops-0")
+        for name in names:
+            (self.source / name).write_text("record\n")
+        result = self.count(self.source)
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (0, "BV_PSTORE entries=3\n", ""))
+        self.assertEqual(sorted(path.name for path in self.source.iterdir()), sorted(names))
+
+    def test_empty_source(self):
+        result = self.count(self.source)
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (0, "BV_PSTORE entries=0\n", ""))
+
+    def test_reports_missing_source_instead_of_counting_it_as_empty(self):
+        missing = self.source / "missing"
+        result = self.count(missing)
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (1, "", f"BV_PSTORE: cannot read {missing}\n"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

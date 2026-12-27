@@ -6,7 +6,7 @@ WKS_SEARCH_PATH:prepend := "${THISDIR}/../storage/wic:"
 WKS_FILE_DEPENDS:append = " btrfs-tools-native"
 WIC_CREATE_EXTRA_ARGS:append = " --no-fstab-update"
 BV_SQUASHFS_SORT_FILE ?= ""
-EXTRA_IMAGECMD:squashfs-zst:append = "${@' -sort ${T}/bv-squashfs.sort' if d.getVar('BV_SQUASHFS_SORT_FILE') else ''}"
+EXTRA_IMAGECMD:squashfs-zst:append = " -Xcompression-level 22${@' -sort ${T}/bv-squashfs.sort' if d.getVar('BV_SQUASHFS_SORT_FILE') else ''}"
 do_image_squashfs_zst[file-checksums] += "${@d.getVar('BV_SQUASHFS_SORT_FILE') + ':True' if d.getVar('BV_SQUASHFS_SORT_FILE') else ''}"
 do_image_squashfs_zst[prefuncs] += "bv_stage_squashfs_sort"
 
