@@ -1,6 +1,6 @@
 [Unit]
 Description=Log BeagleV-Fire network drop deltas
-After=systemd-networkd.service
+After=systemd-networkd.service multi-user.target
 
 [Service]
 Type=oneshot
