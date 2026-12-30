@@ -36,7 +36,22 @@ FPGA ファブリックと MSS（Microprocessor Subsystem）のピン割り当�
 
 通信ドロップ監視は `multi-user.target` の到達後に実行します。以降は、前回の計測が終わってから 1 分後に次の計測を予約します。
 
-## 開発計画とドキュメント構成（予定）
+## 標準 SDK から製品構成への変更
+
+| 文書 | 調べられる内容 |
+|---|---|
+| [比較の範囲と方法](product-reference-plan.md) | 標準 SDK の定義、調査の順序、実効値と要求値の違い。 |
+| [ビルド構成とコンパイラ設定](build-options.md) | SDK・dev・release・SGL の違い、レイヤーとフラグ、パッケージ。 |
+| [起動引数と FIT](boot-and-fit.md) | U-Boot、A/B 選択、起動引数、圧縮とチェックサム。 |
+| [製品カーネルの設定](kernel-configuration.md) | Kconfig の要求値と用途、ramoops 用メモリの予約。 |
+| [RT の CPU 配置と sysctl](rt-and-sysctl.md) | CPU と IRQ の割当て、カーネルの実行時設定。 |
+| [systemd のサービス別設定](systemd-units.md) | unit と drop-in の設定値、資源上限、隔離、再起動条件。 |
+| [eMMC 初期書込みと RAUC 更新](storage-rauc.md) | 10 区画、更新と切戻し、ログと保守。 |
+| [ネットワークとアクセス制御](network-and-security.md) | IPv4・IPv6、SSH、DNS、時刻同期、AppArmor。 |
+| [CI と検証範囲](verification-and-ci.md) | 既存の検査、ホストと実機で切り分ける項目。 |
+| [QEMU と実機の段階検証](next-stage-qualification.md) | 合格条件、採取するログ、試験の中止条件。 |
+
+## 設計図と開発計画
 
 [BeagleV-Fire 設計図](diagrams/README.md)では、公式回路図に基づく基板・P8/P9 の配線と、このリポジトリの起動・更新・RT・ネットワーク設計を確認できます。
 
