@@ -5,14 +5,14 @@ LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda
 SRC_URI = "file://data.mount file://10-bv-persistent.conf file://10-bv-journal-data.conf file://bv-journal-tmpfiles.conf file://bv-zram.service file://bv-zram"
 SRC_URI += "file://bv-btrfs-scrub.service file://bv-btrfs-scrub.timer file://10-bv-fstrim-timer.conf file://10-bv-fstrim-data.conf"
 SRC_URI += "file://10-bv-pstore-data.conf file://bv-pstore-count file://bv-pstore-retain.c"
-SRC_URI += "file://bv-boot-health file://bv-boot-health.service file://bv-coredump.conf"
+SRC_URI += "file://bv-boot-health file://bv-boot-health.service file://bv-coredump.conf file://60-bv-emmc-scheduler.rules"
 S = "${UNPACKDIR}"
 
 inherit systemd
 
 RDEPENDS:${PN} = "btrfs-tools util-linux-fstrim util-linux-mkswap util-linux-swaponoff"
 SYSTEMD_SERVICE:${PN} = "data.mount bv-zram.service bv-btrfs-scrub.timer bv-boot-health.service"
-FILES:${PN} += "/data ${systemd_system_unitdir} ${libexecdir}/bv-pstore-count ${libexecdir}/bv-pstore-retain ${libexecdir}/bv-boot-health"
+FILES:${PN} += "/data ${systemd_system_unitdir} ${nonarch_base_libdir}/udev/rules.d/60-bv-emmc-scheduler.rules ${libexecdir}/bv-pstore-count ${libexecdir}/bv-pstore-retain ${libexecdir}/bv-boot-health"
 
 do_compile() {
     ${CC} ${CPPFLAGS} ${CFLAGS} ${LDFLAGS} "${UNPACKDIR}/bv-pstore-retain.c" -o bv-pstore-retain
@@ -49,4 +49,6 @@ do_install() {
     sed 's|@BASE_SBINDIR@|${base_sbindir}|g' "${UNPACKDIR}/10-bv-fstrim-data.conf" \
         > "${D}${systemd_system_unitdir}/fstrim.service.d/10-bv-fstrim-data.conf"
     ln -s ../fstrim.timer "${D}${systemd_system_unitdir}/timers.target.wants/fstrim.timer"
+    install -D -m 0644 "${UNPACKDIR}/60-bv-emmc-scheduler.rules" \
+        "${D}${nonarch_base_libdir}/udev/rules.d/60-bv-emmc-scheduler.rules"
 }
