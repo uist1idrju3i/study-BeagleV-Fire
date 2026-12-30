@@ -12,6 +12,7 @@ CPUSchedulingPolicy=batch
 Nice=19
 IOSchedulingClass=idle
 IOWeight=20
+MemoryAccounting=yes
 MemoryHigh=16M
 MemoryMax=32M
 TasksMax=16

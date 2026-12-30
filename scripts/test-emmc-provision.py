@@ -310,7 +310,7 @@ case ${0##*/} in
             wrong-table) devices='179:5 179:5' ;;
             multi-target) printf '0 8 linear 179:5 0\n' ;;
         esac
-        printf '0 8 verity 1 %s 4096 4096 1 1 sha256 digest salt\n' "$devices" ;;
+        printf '0 8 verity 1 %s 4096 4096 1 1 md5 digest salt\n' "$devices" ;;
     systemctl) [ "$3" != "$FAILURE" ] ;;
     timeout)
         [ "$*" = '--foreground -s KILL 5s rauc status mark-good' ] || exit 2
@@ -403,7 +403,7 @@ class SlotPublicationTest(unittest.TestCase):
         builder = (Path(__file__).resolve().parents[1] /
                    "meta-beaglev-rt/recipes-core/storage/files/bv-slot.py")
         build_slot = runpy.run_path(str(builder))["build_slot"]
-        digest = "a" * 64
+        digest = "a" * 32
         with TemporaryDirectory() as directory:
             workspace = Path(directory)
             deploy = workspace / "deploy"
@@ -415,7 +415,7 @@ class SlotPublicationTest(unittest.TestCase):
 
             def format_verity(args, **kwargs):
                 self.assertEqual(args[:2], ["veritysetup", "format"])
-                self.assertIn("--hash=sha256", args)
+                self.assertIn("--hash=md5", args)
                 self.assertIn("--fec-roots=24", args)
                 root, verity = args[-2:]
                 self.assertIn(f"--fec-device={root}", args)

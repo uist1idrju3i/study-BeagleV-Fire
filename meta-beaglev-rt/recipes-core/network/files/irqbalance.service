@@ -5,6 +5,7 @@ ConditionVirtualization=!container
 [Service]
 ExecStart=@SBINDIR@/irqbalance --foreground --policyscript=@LIBEXECDIR@/bv-ethernet-irq
 Restart=on-failure
+RestartSec=5s
 RuntimeDirectory=irqbalance
 NoNewPrivileges=yes
 PrivateDevices=yes

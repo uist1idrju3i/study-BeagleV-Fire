@@ -179,6 +179,16 @@ def check():
          and conf["system"].getint("boot-attempts-primary") == 3
          and conf["system"].getboolean("activate-installed"), "inconsistent RAUC boot attempt policy")
 
+    cms_patch = "0001-signature-use-sha512-for-mldsa.patch"
+    for recipe in ("rauc_%.bbappend", "rauc-native_%.bbappend"):
+        need(f"file://{cms_patch}" in (RAUC / recipe).read_text(),
+             f"{recipe}: missing RAUC CMS digest policy")
+    need("EVP_sha512()" in (RAUC / "files" / cms_patch).read_text(),
+         "RAUC must use SHA-512 for ML-DSA CMS signing")
+    for recipe in ("rauc-conf.bbappend", "beaglev-rt-bundle.bb"):
+        need("Public Key Algorithm: ML-DSA-87" in (RAUC / recipe).read_text(),
+             f"{recipe}: missing RAUC certificate algorithm check")
+
     fwenv = (RAUC / "files/fw_env.config").read_text().splitlines()
     ub = LAYER / "recipes-bsp/u-boot/files/bv-ab-env.cfg"
     config = dict(line.split("=", 1) for line in ub.read_text().splitlines() if line.startswith("CONFIG_"))

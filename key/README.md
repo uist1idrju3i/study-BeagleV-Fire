@@ -12,18 +12,20 @@
 
 ## 共通鍵を用意する
 
+RAUC の CA と署名鍵は ML-DSA-87 を使用します。バンドルの CMS ダイジェストは SHA-512 です。鍵の生成には ML-DSA 対応の OpenSSL（3.5 以降）が必要です。SSH 鍵は ECDSA P-521 のままです。
+
 次のコマンドはリポジトリのルートで一度だけ実行し、秘密鍵にはパスフレーズを設定します。公開鍵と証明書もコミット対象外です。全イメージが同じ SSH 公開鍵を読み込みます。RAUC の CA と署名鍵は[ビルド手順](../docs/storage-rauc.md#ビルドと署名)に従って全構成のビルドに渡してください。
 
 ```sh
 umask 077
 ssh-keygen -t ecdsa -b 521 -f key/dev_ssh_ecdsa_p521
-openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:secp521r1 -aes-256-cbc -out key/dev-ca.key.pem
-openssl req -new -x509 -sha512 -days 3650 -key key/dev-ca.key.pem \
+openssl genpkey -algorithm ML-DSA-87 -aes-256-cbc -out key/dev-ca.key.pem
+openssl req -new -x509 -days 3650 -key key/dev-ca.key.pem \
   -subj '/CN=BeagleV-Fire Study Root CA' -addext 'basicConstraints=critical,CA:TRUE,pathlen:0' \
   -addext 'keyUsage=critical,keyCertSign,cRLSign' -out key/dev-ca.cert.pem
-openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:secp521r1 -aes-256-cbc -out key/dev-rauc.key.pem
-openssl req -new -sha512 -key key/dev-rauc.key.pem -subj '/CN=BeagleV-Fire Study RAUC Signer' |
-  openssl x509 -req -sha512 -days 365 -CA key/dev-ca.cert.pem -CAkey key/dev-ca.key.pem \
+openssl genpkey -algorithm ML-DSA-87 -aes-256-cbc -out key/dev-rauc.key.pem
+openssl req -new -key key/dev-rauc.key.pem -subj '/CN=BeagleV-Fire Study RAUC Signer' |
+  openssl x509 -req -days 365 -CA key/dev-ca.cert.pem -CAkey key/dev-ca.key.pem \
     -extfile /dev/fd/3 -out key/dev-rauc.cert.pem 3<<'EOF'
 basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature

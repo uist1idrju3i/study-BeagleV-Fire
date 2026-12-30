@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check BeagleV-Fire FIT version and initramfs settings, optionally against bitbake -e dumps."""
+"""Check BeagleV-Fire FIT version and compression settings, optionally against bitbake -e dumps."""
 
 import argparse
 from pathlib import Path
@@ -11,9 +11,11 @@ ROOT = Path(__file__).resolve().parents[1]
 FIT_APPEND = "recipes-kernel/linux/linux-yocto-fitimage.bbappend"
 FIT_RECIPE = ROOT / "meta-beaglev-buildfix" / FIT_APPEND
 PRODUCT_RECIPE = ROOT / "meta-beaglev-rt" / FIT_APPEND
+KERNEL_RECIPE = PRODUCT_RECIPE.with_name("linux-mchp_%.bbappend")
+KERNEL_COMPRESSION = {"FIT_KERNEL_COMP_ALG": "lz4", "FIT_KERNEL_COMP_ALG_EXTENSION": ".lz4"}
 INITRAMFS = {"INITRAMFS_IMAGE": "beaglev-verity-initramfs",
              "FIT_SUPPORTED_INITRAMFS_FSTYPES": "cpio.lz4",
-             "FIT_HASH_ALG": "sha256"}
+             "FIT_HASH_ALG": "crc32"}
 
 
 def require(condition, error):
@@ -39,6 +41,10 @@ def check_recipe():
     for name, value in INITRAMFS.items():
         line = f'{name}:beaglev-fire = "{value}"'
         require(line in product, f"FIT product recipe is missing: {line}")
+    kernel = KERNEL_RECIPE.read_text().splitlines()
+    for name, value in KERNEL_COMPRESSION.items():
+        line = f'{name}:beaglev-fire = "{value}"'
+        require(line in kernel, f"FIT kernel recipe is missing: {line}")
 
 
 def check_env(kernel_path, fit_path, strict):
@@ -53,6 +59,8 @@ def check_env(kernel_path, fit_path, strict):
             "kernel and FIT must have matching KERNEL_PACKAGE_NAME")
     for name, value in INITRAMFS.items():
         require(fit.get(name) == value, f"FIT {name} must be {value}")
+    for name, value in KERNEL_COMPRESSION.items():
+        require(kernel.get(name) == value, f"FIT kernel {name} must be {value}")
 
     version = fit.get("PKGV")
     if version in (None, "", "None"):
@@ -84,7 +92,7 @@ def main():
             check_env(args.kernel_env, args.fitimage_env, args.require_version)
     except (OSError, ValueError) as error:
         sys.exit(f"FIT image: {error}")
-    print("FIT image: packagedata version and BeagleV-Fire LZ4 initramfs policy passed")
+    print("FIT image: packagedata version and BeagleV-Fire LZ4 kernel/initramfs policy passed")
 
 
 if __name__ == "__main__":

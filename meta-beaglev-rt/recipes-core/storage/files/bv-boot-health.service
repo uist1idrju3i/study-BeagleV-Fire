@@ -5,9 +5,16 @@ After=systemd-pstore.service
 [Service]
 Type=oneshot
 ExecStart=-@LIBEXECDIR@/bv-boot-health
+MemoryMax=16M
+TasksMax=16
+CapabilityBoundingSet=
 NoNewPrivileges=yes
+PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
 
 [Install]
 WantedBy=multi-user.target

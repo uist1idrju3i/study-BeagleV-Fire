@@ -1,0 +1,76 @@
+Subject: [PATCH] signature: use SHA-512 CMS digests for ML-DSA
+
+Select the digest explicitly for ML-DSA signers and enforce it once
+the CMS signature has been verified.
+
+Upstream-Status: Inappropriate [product-specific digest policy]
+
+--- a/src/signature.c
++++ b/src/signature.c
+@@ -555,6 +555,31 @@
+ 	return g_steal_pointer(&store);
+ }
+ 
++static gboolean is_mldsa(EVP_PKEY *key)
++{
++	return key && (EVP_PKEY_is_a(key, "ML-DSA-44") ||
++			EVP_PKEY_is_a(key, "ML-DSA-65") ||
++			EVP_PKEY_is_a(key, "ML-DSA-87"));
++}
++
++static gboolean check_mldsa_digest(CMS_ContentInfo *cms, GError **error)
++{
++	STACK_OF(CMS_SignerInfo) *signers = CMS_get0_SignerInfos(cms);
++
++	for (int i = 0; i < sk_CMS_SignerInfo_num(signers); i++) {
++		X509 *cert = NULL;
++		X509_ALGOR *digest = NULL;
++		CMS_SignerInfo_get0_algs(sk_CMS_SignerInfo_value(signers, i), NULL, &cert, &digest, NULL);
++		if (cert && is_mldsa(X509_get0_pubkey(cert)) &&
++				(!digest || OBJ_obj2nid(digest->algorithm) != NID_sha512)) {
++			g_set_error_literal(error, R_SIGNATURE_ERROR, R_SIGNATURE_ERROR_INVALID,
++					"ML-DSA requires SHA-512 CMS digest");
++			return FALSE;
++		}
++	}
++	return TRUE;
++}
++
+ GBytes *cms_sign(GBytes *content, gboolean detached, const gchar *certfile, const gchar *keyfile, gchar **interfiles, GError **error)
+ {
+ 	GError *ierror = NULL;
+@@ -600,7 +625,14 @@
+ 	if (detached)
+ 		flags |= CMS_DETACHED;
+ 
+-	cms = CMS_sign(signcert, pkey, intercerts, incontent, flags);
++	if (is_mldsa(pkey)) {
++		cms = CMS_sign(NULL, NULL, intercerts, NULL, flags | CMS_PARTIAL);
++		if (cms && (!CMS_add1_signer(cms, signcert, pkey, EVP_sha512(), flags) ||
++				!CMS_final(cms, incontent, NULL, flags)))
++			g_clear_pointer(&cms, CMS_ContentInfo_free);
++	} else {
++		cms = CMS_sign(signcert, pkey, intercerts, incontent, flags);
++	}
+ 	if (cms == NULL) {
+ 		g_set_error(
+ 				error,
+@@ -753,7 +785,7 @@
+ 		}
+ 	}
+ 
+-	if (!CMS_add1_signer(cms, signcert, pkey, NULL, flags)) {
++	if (!CMS_add1_signer(cms, signcert, pkey, is_mldsa(pkey) ? EVP_sha512() : NULL, flags)) {
+ 		g_set_error(
+ 				error,
+ 				R_SIGNATURE_ERROR,
+@@ -1545,6 +1577,9 @@
+ 		goto out;
+ 	}
+ 
++	if (!check_mldsa_digest(icms, error))
++		goto out;
++
+ 	if (!cms_check_signer_cns(icms, &ierror)) {
+ 		g_propagate_error(error, ierror);
+ 		goto out;

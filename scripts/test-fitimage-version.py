@@ -12,6 +12,8 @@ import unittest
 CHECKER = Path(__file__).resolve().with_name("check-fitimage-version.py")
 RECIPE = (CHECKER.parents[1] /
           "meta-beaglev-buildfix/recipes-kernel/linux/linux-yocto-fitimage.bbappend")
+KERNEL_RECIPE = (CHECKER.parents[1] /
+                 "meta-beaglev-rt/recipes-kernel/linux/linux-mchp_%.bbappend")
 ABI = "6.18.54-rt"
 
 
@@ -65,11 +67,15 @@ class FitVersionTest(unittest.TestCase):
         self.assertNotEqual(self.run_checker("--require-version").returncode, 0)
         kernel, fit = self.root / "kernel.env", self.root / "fit.env"
         common = 'MACHINE="beaglev-fire"\nDISTRO="mchp-distro"\nKERNEL_PACKAGE_NAME="kernel"\n'
-        kernel.write_text(common + f'KERNEL_VERSION="{ABI}"\nLINUX_VERSION="6.18.54"\n')
+        kernel_values = common + (
+            f'KERNEL_VERSION="{ABI}"\nLINUX_VERSION="6.18.54"\n'
+            'FIT_KERNEL_COMP_ALG="lz4"\nFIT_KERNEL_COMP_ALG_EXTENSION=".lz4"\n'
+        )
+        kernel.write_text(kernel_values)
         valid = common + (
             f'PKGV="{ABI}"\nKERNEL_ARTIFACT_NAME="{ABI}-beaglev-fire"\nKERNEL_FIT_NAME="{ABI}-beaglev-fire"\n'
             'INITRAMFS_IMAGE="beaglev-verity-initramfs"\nFIT_SUPPORTED_INITRAMFS_FSTYPES="cpio.lz4"\n'
-            'FIT_HASH_ALG="sha256"\n'
+            'FIT_HASH_ALG="crc32"\n'
             '\npython do_compile () {\n    pass\n}\n'
         )
         args = ("--kernel-env", kernel, "--fitimage-env", fit)
@@ -90,6 +96,57 @@ class FitVersionTest(unittest.TestCase):
         fit.write_text(valid.replace(f'PKGV="{ABI}"', 'PKGV="None"'))
         result = self.run_checker(*args)
         self.assertEqual(result.returncode, 0, result.stderr)
+        for override in ('FIT_KERNEL_COMP_ALG="none"', 'FIT_KERNEL_COMP_ALG_EXTENSION="lz4"'):
+            name = override.split("=")[0]
+            with self.subTest(name=name):
+                kernel.write_text("\n".join(override if line.startswith(name + "=") else line
+                                            for line in kernel_values.splitlines()))
+                result = self.run_checker(*args)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(f"FIT kernel {name} must be", result.stderr)
+
+    def test_kernel_preparation_compresses_once_and_only_labels_success(self):
+        body = KERNEL_RECIPE.read_text().split("uboot_prep_kimage:beaglev-fire() {\n")[1].split("\n}", 1)[0]
+        command = """
+objcopy() {
+    [ -s "$8" ] || return 1
+    cp "$8" "$9"
+}
+lz4() {
+    [ "$1 $2 $3" = '-f -12 -BI' ] || return 1
+    [ "$5" = "$4.lz4" ] || return 1
+    printf 'pass\n' >> lz4.calls
+    [ "$FAIL_COMPRESSION" = "0" ] || return 1
+    { printf 'compressed:'; cat "$4"; } > "$5"
+}
+KERNEL_OBJCOPY=objcopy
+FIT_KERNEL_COMP_ALG=lz4
+FIT_KERNEL_COMP_ALG_EXTENSION=.lz4
+INITRAMFS_IMAGE_BUNDLE=$1
+FAIL_COMPRESSION=$2
+prep() {
+""" + body + "\n}\nprep deploy"
+        (self.root / "deploy").mkdir()
+        binary = self.root / "deploy/linux.bin"
+        compression = self.root / "deploy/linux_comp"
+        calls = self.root / "lz4.calls"
+        for bundle, payload in (("0", b"base"), ("1", b"bundled")):
+            with self.subTest(bundle=bundle):
+                (self.root / "vmlinux").write_bytes(b"base")
+                (self.root / "vmlinux.initramfs").write_bytes(b"bundled")
+                calls.unlink(missing_ok=True)
+                result = subprocess.run(["sh", "-c", command, "prep", bundle, "0"], cwd=self.root)
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(binary.read_bytes(), b"compressed:" + payload)
+                self.assertEqual(compression.read_text(), "lz4")
+                self.assertEqual(calls.read_text(), "pass\n")
+                self.assertFalse(binary.with_suffix(".bin.lz4").exists())
+        for source, failure in ((b"", "0"), (b"base", "1")):
+            compression.write_text("lz4")
+            (self.root / "vmlinux").write_bytes(source)
+            result = subprocess.run(["sh", "-c", command, "prep", "0", failure], cwd=self.root)
+            self.assertEqual(result.returncode, 1)
+            self.assertFalse(compression.exists())
 
 
 if __name__ == "__main__":
