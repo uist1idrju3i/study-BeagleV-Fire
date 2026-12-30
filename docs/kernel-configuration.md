@@ -221,7 +221,7 @@
 |---|---|---|
 | `CONFIG_SQUASHFS` | `y` | 製品の読取専用 root をマウントする。 |
 | `CONFIG_SQUASHFS_LZ4` | `y` | LZ4 の SquashFS を展開できるようにする。 |
-| `CONFIG_SQUASHFS_ZSTD` | `y` | Zstd の SquashFS も展開できるようにする。製品 root の生成は LZ4。 |
+| `CONFIG_SQUASHFS_ZSTD` | `n` | RT 製品のルートは LZ4 の SquashFS を使うため、Zstd 形式の SquashFS は展開しない。Btrfs や zram の Zstd には影響しない。 |
 | `CONFIG_SQUASHFS_FILE_DIRECT` | `y` | 展開した内容を可能な場合にページキャッシュへ直接読む。 |
 | `CONFIG_SQUASHFS_COMPILE_DECOMP_MULTI_PERCPU` | `y` | CPU ごとに展開を並行化できる方式を用意する。 |
 | `CONFIG_SQUASHFS_DECOMP_MULTI_PERCPU` | `y` | CPU ごとの展開方式を既定にする。 |
@@ -238,9 +238,9 @@
 | `CONFIG_ZSWAP` | `n` | スワップ前段の圧縮キャッシュを重ねず zram を使う。 |
 | `CONFIG_DEVTMPFS` | `y` | initramfs からブロックデバイスを開くため /dev を用意する。 |
 | `CONFIG_BLK_DEV_INITRD` | `y` | FIT に格納した initramfs を展開できるようにする。 |
-| `CONFIG_RD_GZIP` | `y` | gzip の外部 initramfs を受け付ける。 |
+| `CONFIG_RD_GZIP` | `n` | 製品の外部 initramfs は LZ4 のため、gzip 形式は展開しない。 |
 | `CONFIG_RD_LZ4` | `y` | 製品の LZ4 initramfs を展開する。 |
-| `CONFIG_RD_ZSTD` | `y` | Zstd の外部 initramfs を受け付ける。 |
+| `CONFIG_RD_ZSTD` | `n` | 製品の外部 initramfs は LZ4 のため、Zstd 形式は展開しない。 |
 | `CONFIG_ATA` | `n` | 製品のストレージ経路で使わない ATA を外す。 |
 | `CONFIG_EXT4_FS` | `n` | 製品の root と共有領域に使わない ext4 を外す。 |
 | `CONFIG_EXFAT_FS` | `n` | 製品で使わない exFAT を外す。 |

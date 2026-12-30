@@ -14,6 +14,17 @@ STORAGE = LAYER / "recipes-core/storage"
 RAUC = LAYER / "recipes-core/rauc"
 
 
+def check_kernel_compression(kernel):
+    for symbol in ("SQUASHFS_LZ4", "BLK_DEV_INITRD", "RD_LZ4", "BTRFS_FS",
+                   "ZRAM_BACKEND_ZSTD", "ZRAM_DEF_COMP_ZSTD"):
+        need(f"CONFIG_{symbol}=y" in kernel and f"# CONFIG_{symbol} is not set" not in kernel,
+             f"CONFIG_{symbol} must be enabled")
+    for symbol in ("SQUASHFS_ZSTD", "RD_GZIP", "RD_ZSTD"):
+        need(f"# CONFIG_{symbol} is not set" in kernel and
+             not any(line.startswith(f"CONFIG_{symbol}=") for line in kernel),
+             f"CONFIG_{symbol} must be explicitly disabled")
+
+
 def check():
     image = (STORAGE / "bv-ab-image.inc").read_text().splitlines()
     need(any(line.startswith('WKS_FILE_DEPENDS:append = "') and
@@ -28,15 +39,14 @@ def check():
          and (LAYER / "scripts/bv-squashfs-sort.py").is_file(),
          "the image must default to the layer's SquashFS boot read order")
     kernel = (STORAGE / "files/bv-storage.cfg").read_text().splitlines()
-    need({"CONFIG_SQUASHFS_LZ4=y", "CONFIG_SQUASHFS_FILE_DIRECT=y", "CONFIG_SQUASHFS_DECOMP_MULTI_PERCPU=y",
+    check_kernel_compression(kernel)
+    need({"CONFIG_SQUASHFS_FILE_DIRECT=y", "CONFIG_SQUASHFS_DECOMP_MULTI_PERCPU=y",
           "CONFIG_SQUASHFS_COMPILE_DECOMP_MULTI_PERCPU=y"} <= set(kernel),
          "SquashFS must decompress directly into page cache with per-CPU workers")
     zram = (STORAGE / "files/bv-zram").read_text()
     need("/proc/meminfo" in zram and "MemTotal:" in zram and "$2 * 512" in zram,
          "zram must size itself to half the kernel's usable RAM")
     need("CONFIG_BTRFS_FS_POSIX_ACL=y" in kernel, "Btrfs must support POSIX ACLs for persistent journals")
-    need({"CONFIG_BLK_DEV_INITRD=y", "CONFIG_RD_GZIP=y", "CONFIG_RD_LZ4=y"} <= set(kernel),
-         "the kernel must unpack both LZ4 and gzip initramfs archives")
     initramfs = (LAYER / "recipes-core/images/beaglev-verity-initramfs.bb").read_text().splitlines()
     need({'IMAGE_FSTYPES = "cpio.lz4"',
           'CONVERSION_CMD:lz4 = "lz4 -f -12 -z -l ${IMAGE_NAME}.${type} ${IMAGE_NAME}.${type}.lz4"'} <= set(initramfs),

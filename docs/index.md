@@ -2,6 +2,8 @@
 
 BeagleV-Fire（Microchip PolarFire SoC `MPFS025T-FCVG484E`）上で動作する、Yocto Project ベースのリアルタイム組み込み Linux（`PREEMPT_RT`）の設計・構築・検証ドキュメントです。
 
+[DeepWiki でリポジトリの解説を読む](https://deepwiki.com/uist1idrju3i/study-BeagleV-Fire)
+
 ## このプロジェクトの目的
 
 Yocto Project 6.0 LTS（Wrynose）と Microchip 公式 BSP（`linux4microchip/meta-mchp`）を `kas` で固定し、再現可能なビルド環境を整えます。カーネルには Linux 6.18 LTS（`linux-mchp` 6.18.54）を採用し、外部 RT パッチに依存せず RISC-V 向け `CONFIG_PREEMPT_RT=y` を有効化する方針です。ビルド設定、起動確認、`cyclictest` の遅延測定、FPGA Gateware との連携手順は条件と生データ付きで `docs/` に記録します。
