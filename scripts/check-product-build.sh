@@ -1,6 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+report_host_failure() {
+    awk '
+        /User namespaces are not usable by BitBake/ {
+            print "BitBake host check: User namespaces are not usable by BitBake, possibly due to AppArmor."
+            exit
+        }
+        /required tools \(as specified by HOSTTOOLS\) appear to be unavailable/ {
+            print "BitBake host check: Required HOSTTOOLS are missing."
+            exit
+        }
+        /Please use a locale setting which supports UTF-8|Please make sure locale .* is available/ {
+            print "BitBake host check: A required UTF-8 locale is unavailable."
+            exit
+        }
+    ' "$1" >&2
+}
+
 if [[ ${1:-} == --collect ]]; then
     image=$2
     out=$3
@@ -14,6 +31,7 @@ if [[ ${1:-} == --collect ]]; then
     }
 
     if ! bitbake -g "$image" >"$out/graph.log" 2>&1; then
+        report_host_failure "$out/graph.log"
         printf 'Could not generate BitBake dependency graph for %s\n' "$image" >&2
         exit 1
     fi
@@ -45,7 +63,7 @@ for variant in dev release; do
     printf -v collect 'bash %q --collect %q %q' "$root/scripts/check-product-build.sh" "$image" "$out"
     printf 'Checking BeagleV-Fire RT %s BitBake configuration\n' "$variant"
     if ! kas shell "kas/beaglev-fire-rt-$variant.yml" -c "$collect" >"$out/kas.log" 2>&1; then
-        sed -n '/^Could not \(collect BitBake environment\|generate BitBake dependency graph\) for /p' "$out/kas.log"
+        sed -n '/^Could not \(collect BitBake environment\|generate BitBake dependency graph\) for /p; /^BitBake host check: /p' "$out/kas.log"
         printf 'BitBake analysis failed for %s (raw logs withheld)\n' "$variant" >&2
         exit 1
     fi
