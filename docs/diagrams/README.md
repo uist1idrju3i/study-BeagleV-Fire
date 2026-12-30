@@ -27,6 +27,7 @@
 | [11 信号・バス配線](11-signal-bus-routing.drawio.svg) | MSS/Fabric 境界、I²C/SPI の共有ネット、差動ペアと拡張配線 | [Expansion][expansion]、[回路図][schematic] 4、7–17頁 |
 | [12 SPI NOR と Auto Update](12-spi-nor-autoupdate-layout.drawio.svg) | 128 Mbit の区画帯、Golden と Upgrade の容量、FPGA／HSS の更新 | [Microchip SPI Directory][spi-directory]、[Auto Update][auto-update]、[Linux ドライバー][auto-driver]、[公式配布物][gate-package] |
 | [13 不揮発性メモリ](13-nonvolatile-memory-map.drawio.svg) | SoC 内部と基板上の媒体、各メモリの中身、起動・書き替え経路 | [MSS TRM][mss-trm]、[Fabric Guide][fabric-guide]、[Security Guide][security-guide]、[回路図][schematic] 7・8・16頁、[BOM][bom]、[固定 BSP DTS][dts] |
+| [14 Auto Update の動作順序](14-autoupdate-sequence.drawio.svg) | SPI NOR への書込み、System Controller の選択と復旧、通常起動への移行 | [PolarFire SoC プログラミングガイド][programming]、[Linux 更新手順][mchp-linux]、[製品での扱い](../spi-nor-auto-update.md) |
 
 ## 図の一覧
 
@@ -81,6 +82,10 @@
 ### 図 13 不揮発性メモリ
 
 ![不揮発性メモリ](13-nonvolatile-memory-map.drawio.svg)
+
+### 図 14 Auto Update の動作順序
+
+![Linux の書込みから System Controller の更新・復旧と通常起動まで](14-autoupdate-sequence.drawio.svg)
 
 ## 図 12 の容量計算
 
