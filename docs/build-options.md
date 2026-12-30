@@ -232,20 +232,95 @@ RT LED の比較パッケージは dev、release、sgl に共通です。標準 
 
 製品の Rust は Yocto が提供する安定版 1.94.1 です。Wasm のコンパイラも同じ版に固定します。両方で Rust 2024 を使います。
 
-| 項目 | ネイティブ Rust・Wasmi ホスト | 共有 Wasm |
-|---|---|---|
-| 出力 | 実行ファイル。Cargo の `wasmi` 機能でホストを切り替える。 | `--target wasm32v1-none --crate-type=cdylib`。固定版の `rust-lld` と対象の sysroot を使う。 |
-| 最適化 | `opt-level=3`、`lto="fat"`、`codegen-units=1`。 | `-C opt-level=3 -C lto=fat -C codegen-units=1`。 |
-| パニックと整数演算 | `panic="abort"`、`overflow-checks=true`、`debug-assertions=false`。 | `-C panic=abort -C overflow-checks=yes -C debug-assertions=no`。 |
-| シンボルと増分ビルド | `strip=true`、`incremental=false`。 | `-C strip=symbols`。直接コンパイルし、増分ビルドは指定しない。 |
-| CPU と命令 | `-C target-cpu=sifive-u54`。既存 C の `-mtune=sifive-5-series` を参考にし、独自の ISA 拡張は指定しない。ABI は Yocto のターゲット設定を使う。 | ターゲット既定の WebAssembly Core 1.0。SIMD やスレッドなどの拡張を指定しない。 |
-| ELF の保護 | `-C relocation-model=pic`、`-C relro-level=full`、`-C link-arg=-Wl,-z,relro,-z,now`、`-C link-arg=-Wl,-z,noexecstack` で PIE、Full RELRO と即時束縛、非実行スタックを使う。 | ELF ではないため対象外。両ホストは JIT を使わない。 |
-| リンク | `-C link-arg=-Wl,--as-needed` と `-C link-arg=-Wl,--gc-sections` で未使用の依存とセクションを除く。 | `-C link-arg=--gc-sections` と `-C link-arg=--strip-all` を使う。 |
-| エラー時の情報 | `-C force-frame-pointers=yes` と `-C symbol-mangling-version=v0` を指定する。`--remap-path-prefix` でソースの絶対パスを相対パスに置き換える。 | 同じパス置換を行う。公開する関数の名前とトラップは維持する。 |
-| 依存と環境 | Yocto の Cargo クラスの `--frozen` は `--locked` と `--offline` を兼ねる。`CARGO_NET_OFFLINE=true`、`CARGO_INCREMENTAL=0`、`CARGO_BUILD_JOBS=1` を指定し、追加フラグとコンパイララッパーの環境変数は解除する。 | Cargo を使わず、チェックサムを固定したツールとターゲットライブラリから作る。 |
-| 静的検査 | Rust の `unsafe_op_in_unsafe_fn` と Clippy の `arithmetic_side_effects`、`cast_possible_truncation`、`cast_sign_loss`、`dbg_macro`、`indexing_slicing`、`panic`、`redundant_clone`、`unwrap_used`、`expect_used` は違反をエラーにする。 | タイミングの計算は Rust 単体試験で検査する。 |
+#### Cargo のパッケージとリリースプロファイル
 
-共有 Wasm は Rust でコンパイルしたあと、Binaryen 133 の `wasm-opt --mvp-features -O4 --converge --strip-debug --strip-producers --strip-target-features` で最適化します。拡張命令を有効にせず、トラップが発生しないという仮定も使いません。Linux の x86-64 と AArch64 用の Binaryen は、それぞれアーカイブの SHA-256 を固定します。製品には最適化した Wasm だけを収録します。
+| 設定 | 目的と注意点 |
+|---|---|
+| `edition = "2024"` | Rust 2024 の言語規則を選ぶ。コンパイラの版は固定しない。 |
+| `rust-version = "1.94"` | Cargo に最小対応版を示す。製品で使う正確な版は 1.94.1。 |
+| `wasmi` | Cargo の機能指定で Wasmi ホストを作る。指定しない場合はネイティブ計算を使う。 |
+| `opt-level = 3` | 実行速度を優先する。バイナリやビルド時間は増えることがある。 |
+| `lto = "fat"` | クレートをまたいで最適化する。リンク時の負荷が増える。 |
+| `codegen-units = 1` | コード生成を一単位にまとめる。最適化の範囲が広がるが並列性は下がる。 |
+| `panic = "abort"` | パニック時に巻き戻さず終了する。通常のエラーは `Result` で報告する。 |
+| `strip = true` | シンボルとデバッグ情報を除く。エラーメッセージは残るが、詳しい事後解析にはシンボル付きのビルドが必要。 |
+| `debug-assertions = false` | デバッグ専用の表明を省く。通常の入力検査は残す。 |
+| `overflow-checks = true` | リリースでも整数のオーバーフロー検査を有効にする。周期処理では検査付き演算で異常を報告する。 |
+| `incremental = false` | リリースで増分コンパイルを使わない。 |
+
+#### ネイティブ Rust・Wasmi ホストのコンパイラとビルド環境
+
+| 設定 | 目的と注意点 |
+|---|---|
+| `-C relocation-model=pic` | 位置独立コードを生成する。PIE としてリンクし、ロード先の固定を避ける。 |
+| `-C relro-level=full` | Rust 側で Full RELRO を選ぶ。再配置後に対象領域を読み取り専用にする。 |
+| `-C link-arg=-Wl,-z,relro,-z,now` | リンカーにも RELRO と即時束縛を明示する。動的シンボルを起動時に解決する。 |
+| `-C link-arg=-Wl,-z,noexecstack` | ELF のスタックを非実行にする。 |
+| `-C link-arg=-Wl,--as-needed` | 参照しない共有ライブラリを動的依存に含めない。呼び出す GPIO と systemd の API は残る。 |
+| `-C link-arg=-Wl,--gc-sections` | 未参照のコードやデータのセクションを除く。 |
+| `-C force-frame-pointers=yes` | フレームポインタを残し、スタックの追跡を助ける。除去済みのシンボルは復元しない。 |
+| `-C symbol-mangling-version=v0` | Rust シンボルのエンコードに v0 を使う。除去済みの名前は復元しない。 |
+| `--remap-path-prefix=${S}=.` | ソースディレクトリの絶対パスを相対表記にする。他のパスの設定は変えない。 |
+| `-C target-cpu=sifive-u54` | RISC-V 版を搭載 CPU 向けに生成する。Yocto の ABI を使い、独自の ISA 拡張を追加しない。 |
+| `--frozen` | Cargo の `--locked` と `--offline` を兼ねる。依存の更新や通信を禁止する。 |
+| `CARGO_NET_OFFLINE=true` | 環境変数でも Cargo の通信を禁止する。依存は BitBake が先に取得する。 |
+| `CARGO_INCREMENTAL=0` | 環境変数でも増分コンパイルを無効にする。 |
+| `CARGO_BUILD_JOBS=1` | Cargo のジョブ数を 1 にする。BitBake 全体の並列実行には影響しない。 |
+| `CARGO_ENCODED_RUSTFLAGS` | 解除する。外部フラグがレシピの `RUSTFLAGS` に優先するのを防ぐ。 |
+| `RUSTC_WRAPPER` | 解除する。外部ラッパーを介さず、Yocto が選んだコンパイラを使う。 |
+| `RUSTC_WORKSPACE_WRAPPER` | 解除する。ワークスペース用の外部ラッパーも使わない。 |
+
+#### Rust と Clippy の静的検査
+
+以下の違反はエラーになります。共有 Wasm は Cargo を経由しませんが、周期処理はネイティブ実装の一部としても検査します。
+
+| 設定 | 目的と注意点 |
+|---|---|
+| `unsafe_op_in_unsafe_fn` | `unsafe fn` の中でも危険な操作を明示的な `unsafe` ブロックに隔離する。 |
+| `dbg_macro` | 調査用の `dbg!` が残るのを防ぐ。運用時のエラー出力には影響しない。 |
+| `redundant_clone` | 不要な複製を検出し、無駄な処理を防ぐ。 |
+| `unwrap_used` | 失敗や欠損でパニックする `unwrap()` を禁止する。 |
+| `expect_used` | メッセージ付きでもパニックする `expect()` を禁止する。 |
+| `panic` | 明示的な `panic!` を禁止する。すべてのパニックがなくなることは保証しない。 |
+| `indexing_slicing` | 範囲外でパニックし得る添字やスライスを検出する。 |
+| `arithmetic_side_effects` | オーバーフローなどを起こし得る演算を検出する。周期計算には検査付き演算を使う。 |
+| `cast_possible_truncation` | 値を切り詰め得る型変換を検出する。 |
+| `cast_sign_loss` | 符号を失い得る型変換を検出する。 |
+
+#### 共有 Wasm の Rust コンパイラ
+
+| 設定 | 目的と注意点 |
+|---|---|
+| `--sysroot` | 固定版のターゲットライブラリを置いたディレクトリを指定する。 |
+| `--target wasm32v1-none` | WebAssembly Core 1.0 の `no_std` 向け出力を選ぶ。WASI や拡張命令に依存しない。 |
+| `--edition=2024` | Cargo を経由せず Rust 2024 の言語規則を適用する。 |
+| `--crate-type=cdylib` | ホストから公開関数を呼べる Wasm モジュールを生成する。 |
+| `-C opt-level=3` | 実行速度を優先して最適化する。 |
+| `-C lto=fat` | リンク時に利用可能なコードをまとめて最適化する。 |
+| `-C codegen-units=1` | コード生成を一単位にまとめる。 |
+| `-C panic=abort` | パニックハンドラーは巻き戻さずトラップする。検査で扱える不正入力はエラー値を返す。 |
+| `-C strip=symbols` | デバッグ情報と内部シンボルを除く。呼び出しに必要な公開名は残す。 |
+| `-C overflow-checks=yes` | 整数のオーバーフロー検査を有効にする。 |
+| `-C debug-assertions=no` | デバッグ専用の表明を無効にする。通常の入力検査は残す。 |
+| `--remap-path-prefix=${S}=.` | ソースディレクトリの絶対パスを相対表記にする。 |
+| `-C link-arg=--gc-sections` | リンカーで未参照のセクションを除く。 |
+| `-C link-arg=--strip-all` | リンカーでもシンボルとデバッグ情報を除く。公開名とトラップは残るが、内部関数の名前やソース行は製品ファイルから復元できない。 |
+| `-C linker=…/rust-lld` | 固定版コンパイラに同梱されたリンカーを使う。ホストのシステムリンカーには依存しない。 |
+| `-o` | 中間の `rt-led-cycle.raw.wasm` を出力する。中間ファイルは製品に収録しない。 |
+
+#### Binaryen による共有 Wasm の後処理
+
+Linux の x86-64 と AArch64 用の Binaryen 133 はアーカイブごとに SHA-256 を固定します。トラップが発生しないという仮定は使いません。
+
+| 設定 | 目的と注意点 |
+|---|---|
+| `--mvp-features` | WebAssembly Core 1.0 の機能に限定して処理する。拡張命令は追加しない。 |
+| `-O4` | 強い最適化を適用する。サイズの削減は入力に依存する。 |
+| `--converge` | 収束するまで最適化を繰り返す。ビルド時間が増える場合がある。 |
+| `--strip-debug` | 残っているデバッグ情報を除く。公開関数やトラップは除かない。 |
+| `--strip-producers` | 生成ツールのメタデータを除く。使用ツールの版はレシピで確認する。 |
+| `--strip-target-features` | ターゲット機能のメタデータを除く。命令自体を変換する設定ではない。 |
+| `-o` | 最適化済みの `rt-led-cycle.wasm` を出力する。製品にはこのファイルだけを収録する。 |
 
 C の fortify、スタックカナリア、スタック衝突対策、分岐の二重化、レジスタの消去には、同等の安定版 Rust オプションがありません。`-Z stack-protector` などの nightly オプションや、内部 LLVM オプションでの代用は行いません。初期化と参照の検査は Rust の規則に従い、FFI は別途検査します。
 

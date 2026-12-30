@@ -397,7 +397,16 @@ GPIO の準備後に RT デモを開始する。サービス用 watchdog はシ�
 
 ## RT LED 比較サービス
 
-`rt-led-comparison-units.inc` は既存の LED unit から比較用の 4 unit を生成します。実行ファイルと実行時ディレクトリは unit ごとに異なります。GPIO の準備待ち、読み書き制限、watchdog、5 秒後の再起動と 60 秒間に 3 回の起動制限は既存版と同じです。
+[ユニット生成処理](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/rt-led-comparison-units.inc) は、既存の LED ユニットをテンプレートとして各レシピの `do_install` で 4 ファイルを生成します。そのため、比較用の `.service` ファイルはソースツリーにはありません。製品では各サービスを個別に起動・停止できます。
+
+| 方式 | 生成するファイル | 実行時ディレクトリ |
+|---|---|---|
+| C | `beaglev-rt-led-unpinned-c.service` | `/run/beaglev-rt-led-unpinned-c/` |
+| Rust | `beaglev-rt-led-unpinned-rust.service` | `/run/beaglev-rt-led-unpinned-rust/` |
+| Wasmi | `beaglev-rt-led-unpinned-wasmi.service` | `/run/beaglev-rt-led-unpinned-wasmi/` |
+| WAMR | `beaglev-rt-led-unpinned-wamr.service` | `/run/beaglev-rt-led-unpinned-wamr/` |
+
+実行ファイルはユニットごとに異なります。GPIO の準備待ち、読み書き制限、watchdog、5 秒後の再起動と 60 秒間に 3 回の起動制限は既存版と同じです。
 
 各サービスは、`CPUAffinity=0-2` と cgroup の `AllowedCPUs=0-2` で CPU 0–2 に制限します。既定の起動先は `multi-user.target` です。AppArmor は unit ごとに別のプロファイルを適用し、Wasm 版にだけ共有モジュールの読み取りを許可します。Wasmi と WAMR はインタープリターを使うので、`MemoryDenyWriteExecute=yes` は維持します。
 
