@@ -8,10 +8,19 @@ SRC_URI:append:beaglev-fire:sgl = " file://bv-sgl-audit.cfg"
 KERNEL_EXTRA_ARGS:append:beaglev-fire = " KCFLAGS=-mtune=sifive-5-series"
 EXTRA_OEMAKE:append:beaglev-fire = " KBUILD_RELATIVE_SRCTREE=1"
 DEPENDS:append:beaglev-fire = " lz4-native"
-FIT_KERNEL_COMP_ALG:beaglev-fire = "none"
+FIT_KERNEL_COMP_ALG:beaglev-fire = "lz4"
+FIT_KERNEL_COMP_ALG_EXTENSION:beaglev-fire = ".lz4"
 
-kernel_do_deploy:append:beaglev-fire() {
-    lz4 -f -12 -BI "$deployDir/linux.bin" "$deployDir/linux.bin.lz4"
-    mv -f "$deployDir/linux.bin.lz4" "$deployDir/linux.bin"
-    printf '%s' lz4 > "$deployDir/linux_comp"
+uboot_prep_kimage:beaglev-fire() {
+    output_dir="${1:-.}"
+    rm -f "$output_dir/linux_comp" || return 1
+    linux_bin="$output_dir/linux.bin"
+    vmlinux_path="vmlinux"
+    if [ "${INITRAMFS_IMAGE_BUNDLE}" = "1" ] && [ -e vmlinux.initramfs ]; then
+        vmlinux_path="vmlinux.initramfs"
+    fi
+    ${KERNEL_OBJCOPY} -O binary -R .note -R .comment -S "$vmlinux_path" "$linux_bin" || return 1
+    lz4 -f -12 -BI "$linux_bin" "$linux_bin${FIT_KERNEL_COMP_ALG_EXTENSION}" || return 1
+    mv -f "$linux_bin${FIT_KERNEL_COMP_ALG_EXTENSION}" "$linux_bin" || return 1
+    printf '%s' "${FIT_KERNEL_COMP_ALG}" > "$output_dir/linux_comp"
 }
