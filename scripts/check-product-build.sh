@@ -38,6 +38,7 @@ if [[ ${1:-} == --collect ]]; then
     cp pn-buildlist "$out/"
     capture "$image" image 'MACHINE|PN|PACKAGE_INSTALL|PACKAGE_INSTALL_ATTEMPTONLY|PACKAGE_EXCLUDE|NO_RECOMMENDATIONS|IMAGE_FSTYPES|IMAGE_BOOT_FILES|WIC_CREATE_EXTRA_ARGS|WKS_FILE|WKS_FILE_DEPENDS|IMAGE_FEATURES'
     capture virtual/kernel kernel 'MACHINE|DISTRO|KERNEL_PACKAGE_NAME|KERNEL_VERSION|LINUX_VERSION|FIT_KERNEL_COMP_ALG|FIT_KERNEL_COMP_ALG_EXTENSION'
+    capture u-boot-mchp uboot 'MACHINE|PN|EXTRA_OEMAKE'
     capture linux-yocto-fitimage fit 'MACHINE|DISTRO|KERNEL_PACKAGE_NAME|PKGV|KERNEL_ARTIFACT_NAME|KERNEL_FIT_NAME|INITRAMFS_IMAGE|FIT_SUPPORTED_INITRAMFS_FSTYPES|FIT_HASH_ALG'
     capture systemd systemd 'MACHINE|PN|PACKAGECONFIG|RDEPENDS:systemd|CFLAGS|CXXFLAGS|CPPFLAGS|TARGET_CC_ARCH|DISTRO_FEATURES|OPTLEVEL'
     for recipe in glibc busybox acl; do
@@ -79,7 +80,7 @@ for variant in dev release; do
         --systemd-env "$out/systemd.env" --nftables-env "$out/nftables.env" \
         --btrfs-tools-env "$out/btrfs-tools.env" --dbus-env "$out/dbus.env" --glib-2.0-env "$out/glib-2.0.env" \
         --apparmor-env "$out/apparmor.env" --cryptsetup-env "$out/cryptsetup.env"
-    python3 scripts/check-build-hardening.py --env "$out/systemd.env" \
+    python3 scripts/check-build-hardening.py --env "$out/systemd.env" --uboot-env "$out/uboot.env" \
         --recipe-env glibc "$out/glibc.env" --recipe-env busybox "$out/busybox.env" --recipe-env acl "$out/acl.env"
 done
 python3 scripts/check-image-packages.py requests "$work/dev/image.env" "$work/release/image.env"

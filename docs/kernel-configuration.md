@@ -91,6 +91,8 @@
 | `CONFIG_SECCOMP` | `y` | プロセスがシステムコールを制限する基盤。 |
 | `CONFIG_SECCOMP_FILTER` | `y` | systemd などがフィルターでシステムコールを制限する。 |
 | `CONFIG_STACKPROTECTOR_STRONG` | `y` | 対象関数でスタック破壊を検出する範囲を広げる。 |
+| `CONFIG_INIT_STACK_ALL_ZERO` | `y` | 自動変数をゼロで初期化する方針を明示する。対応する GCC では Kbuild が `-ftrivial-auto-var-init=zero` を付ける。 |
+| `CONFIG_ZERO_CALL_USED_REGS` | `y` | 関数復帰時に、使用した呼び出し側保存の汎用レジスタを消去する。対応する GCC では Kbuild が `-fzero-call-used-regs=used-gpr` を付ける。 |
 | `CONFIG_DEVMEM` | `n` | 物理アドレスに直接アクセスする /dev/mem を外す。 |
 | `CONFIG_LEGACY_PTYS` | `n` | 旧式の BSD 擬似端末を外す。UNIX 98 擬似端末とは別。 |
 | `CONFIG_NET_9P` | `n` | 製品で使わない 9P のトランスポートを外す。 |

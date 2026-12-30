@@ -5,6 +5,7 @@ import argparse
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -13,6 +14,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCT = ROOT / "kas/product/beaglev-fire-rt.yml"
 FRAGMENT = ROOT / "meta-beaglev-rt/recipes-kernel/linux/files/bv-hardening.cfg"
+UBOOT_APPEND = ROOT / "meta-beaglev-rt/recipes-bsp/u-boot/u-boot-mchp_%.bbappend"
 FORTIFY = "-D_FORTIFY_SOURCE=3"
 STACK_CLASH = "-fstack-clash-protection"
 FLEX = "-fstrict-flex-arrays=3"
@@ -21,6 +23,10 @@ C_FLAGS = ("-mtune=sifive-5-series", "-ftrivial-auto-var-init=zero", FLEX)
 CXX_FLAGS = ("-D_GLIBCXX_ASSERTIONS",)
 COMMON_FLAGS = ("-fzero-call-used-regs=used-gpr", "-fharden-compares", "-fharden-conditional-branches",
                 HARDCFR, "-fstrub=relaxed")
+UBOOT_FLAGS = (
+    "-mtune=sifive-5-series", "-ftrivial-auto-var-init=zero", "-fzero-call-used-regs=used-gpr",
+    FLEX, "-fharden-compares", "-fharden-conditional-branches",
+)
 REMOVALS = {"glibc": {"CFLAGS": HARDCFR, "CXXFLAGS": HARDCFR},
             "busybox": {"CFLAGS": FLEX}, "acl": {"CFLAGS": FLEX}}
 LTO_EXCLUSIONS = ("apparmor", "e2fsprogs", "mmc-utils")
@@ -29,7 +35,7 @@ ENABLED = {
     "DEBUG_WX", "RANDOMIZE_KSTACK_OFFSET", "RANDOMIZE_KSTACK_OFFSET_DEFAULT",
     "SECURITY", "SECURITY_YAMA", "SECURITY_DMESG_RESTRICT", "FORTIFY_SOURCE", "HARDENED_USERCOPY",
     "SLAB_FREELIST_HARDENED", "SLAB_FREELIST_RANDOM", "RANDOM_KMALLOC_CACHES", "LIST_HARDENED",
-    "SECCOMP", "SECCOMP_FILTER", "STACKPROTECTOR_STRONG",
+    "SECCOMP", "SECCOMP_FILTER", "STACKPROTECTOR_STRONG", "INIT_STACK_ALL_ZERO", "ZERO_CALL_USED_REGS",
 }
 DISABLED = {"BPF_SYSCALL", "IO_URING", "DEVMEM", "DEBUG_FS", "KPROBES", "LEGACY_PTYS"}
 DIAGNOSTIC_POLICY = {
@@ -105,6 +111,20 @@ def audit_flags(path, *, resolved=False, expected_recipe=None):
     for recipe in LTO_EXCLUSIONS:
         if settings.get(f"LTO:pn-{recipe}") != "":
             raise ValueError(f"{path}: LTO must be disabled for {recipe}")
+
+
+def audit_uboot(path, *, resolved=False):
+    config = path.read_text()
+    variable = "EXTRA_OEMAKE" if resolved else "EXTRA_OEMAKE:append:beaglev-fire"
+    if resolved:
+        settings = assignments(config)
+        if (settings.get("PN"), settings.get("MACHINE")) != ("u-boot-mchp", "beaglev-fire"):
+            raise ValueError(f"{path}: expected a BeagleV-Fire u-boot-mchp environment")
+    match = re.search(rf'^(?:export )?{re.escape(variable)}\s*=\s*"(.*)"$', config, re.MULTILINE)
+    args = shlex.split(match[1].replace(r'\"', '"')) if match else []
+    kcflags = [arg.split("=", 1)[1] for arg in args if arg.startswith("KCFLAGS=")]
+    if len(kcflags) != 1 or tuple(kcflags[0].split()) != UBOOT_FLAGS:
+        raise ValueError(f"{path}: {variable} must pass the qualified U-Boot flags in one KCFLAGS assignment")
 
 
 def audit_kconfig(path, expected, *, resolved=False):
@@ -186,13 +206,20 @@ def main():
     parser.add_argument("--recipe-env", action="append", nargs=2, default=[], metavar=("RECIPE", "PATH"),
                         help="audit bitbake -e output and check its recipe identity; may be repeated")
     parser.add_argument("--kconfig", type=Path, help="resolved kernel .config")
+    parser.add_argument("--uboot-env", type=Path, help="bitbake -e output for the BeagleV-Fire u-boot-mchp recipe")
     parser.add_argument("--elf-dir", type=Path, help="unpacked target rootfs for ELF checks")
     args = parser.parse_args()
     try:
         audit_flags(PRODUCT)
+        audit_uboot(UBOOT_APPEND)
+        if args.uboot_env:
+            audit_uboot(args.uboot_env, resolved=True)
+            print("Build environment: BeagleV-Fire U-Boot KCFLAGS passed")
         expected = dict.fromkeys(ENABLED, "y") | dict.fromkeys(DISABLED, "n") | {"DEFAULT_MMAP_MIN_ADDR": "65536"}
         audit_kconfig(FRAGMENT, expected)
         append = (FRAGMENT.parent.parent / "linux-mchp_%.bbappend").read_text()
+        if f"file://{FRAGMENT.name}" not in append:
+            raise ValueError(f"{FRAGMENT.name}: missing from kernel recipe")
         for fragment, policy in DIAGNOSTIC_POLICY.items():
             if f"file://{fragment}" not in append:
                 raise ValueError(f"{fragment}: missing from kernel recipe")
