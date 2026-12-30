@@ -54,6 +54,11 @@ def check():
             need(offset >= cursor, "overlapping Wic offset")
             cursor = offset
         name = args["part-name"]
+        if name.startswith(("bv-boot-", "bv-root-", "bv-verity-")):
+            role = name.rsplit("-", 2)[1]
+            artifact = "rootfs" if role == "root" else role
+            need(args.get("sourceparams") == f"file=${{IMGDEPLOYDIR}}/${{IMAGE_LINK_NAME}}.slot/{artifact}.img",
+                 f"{name}: Wic must consume the verified {artifact} artifact")
         size = int(args["fixed-size"].removesuffix("M"))
         need(cursor % MIB == 0, f"unexpected alignment: {name}")
         if name == "bv-hss":
@@ -65,14 +70,16 @@ def check():
     need(tuple(partitions) == LAYOUT, "Wic geometry differs from the provisioner")
     need(MIN_DISK - 33 * SECTOR - cursor >= MIN_TAIL, "Wic exhausts minimum eMMC tail")
     slots = {name: size * MIB for name, _, size in partitions}
-    recipe = "\n".join(image)
+    slot_recipe = (STORAGE / "files/bv-slot.py").read_text()
+    bundle = (RAUC / "beaglev-rt-bundle.bb").read_text()
     init = (STORAGE / "files/bv-verity-init").read_text()
     for letter in ("a", "b"):
-        need(f'truncate -s {slots[f"bv-verity-{letter}"]} "$base.verity.img"' in recipe,
-             "FEC must cover the entire hash partition")
-        need(f'-le {slots[f"bv-root-{letter}"]}' in recipe,
-             "SquashFS and FEC must fit the root partition")
-    need('--fec-device="$base.rootfs.img" --fec-offset="$fec_offset" --fec-roots=24' in recipe
+        for artifact, part, limit in (("boot", "boot", "HASH_SIZE"), ("rootfs", "root", "ROOT_SIZE"),
+                                      ("verity", "verity", "HASH_SIZE")):
+            need(f"{limit} = {slots[f'bv-{part}-{letter}'] // MIB} * 1024**2" in slot_recipe,
+                 f"{artifact} must fit its slot")
+            need(f".slot/{artifact}.img" in bundle, f"RAUC must consume the verified {artifact} artifact")
+    need('"--fec-roots=24"' in slot_recipe
          and '--fec-device="$rootdev" --fec-offset="$fec_offset" --fec-roots=24' in init,
          "image generation and initramfs must use matching FEC settings")
 
@@ -98,9 +105,31 @@ def check():
     need(set(flush["Unit"]["RequiresMountsFor"].split()) >= {"/data", "/var/volatile"}
          and "systemd-tmpfiles --create" in flush["Service"]["ExecStartPre"],
          "journal flush must prepare its persistent path after the mounts")
+    for name, command in (
+        ("bv-btrfs-scrub.service", "ExecStart=@BINDIR@/btrfs scrub start -B /data"),
+        ("10-bv-fstrim-data.conf", "ExecStart=@BASE_SBINDIR@/fstrim --verbose /data"),
+    ):
+        unit = set((STORAGE / "files" / name).read_text().splitlines())
+        need({command, "RequiresMountsFor=/data", "ConditionPathIsMountPoint=/data",
+              "CPUWeight=20", "CPUSchedulingPolicy=batch", "Nice=19",
+              "IOSchedulingClass=idle", "IOWeight=20", "MemoryHigh=32M", "MemoryMax=64M",
+              "TasksMax=16", "NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=yes",
+              "ProtectKernelTunables=yes", "ProtectKernelModules=yes", "ReadWritePaths=/data"} <= unit,
+             f"{name}: maintenance must be low-priority and confined to the data mount")
+        if name == "bv-btrfs-scrub.service":
+            need("StateDirectory=btrfs" in unit, "scrub needs writable state for status and progress")
     pstore = (STORAGE / "files/10-bv-pstore-data.conf").read_text().splitlines()
     need("ExecStartPre=-@LIBEXECDIR@/bv-pstore-count /sys/fs/pstore" in pstore,
          "pstore must count entries before archival without blocking recovery on count failure")
+    prepare = "ExecStartPre=-@LIBEXECDIR@/bv-pstore-retain --prepare /sys/fs/pstore /data/pstore"
+    archive = "ExecStart=@SYSTEMD_LIBEXECDIR@/systemd-pstore /sys/fs/pstore /data/pstore"
+    prune = "ExecStartPost=@LIBEXECDIR@/bv-pstore-retain /data/pstore"
+    need({"ConditionDirectoryNotEmpty=", "ConditionPathIsMountPoint=/data",
+          "ConditionVirtualization=!container", prepare, archive, prune} <= set(pstore),
+         "pstore must reserve archive headroom and enforce retention even without new records")
+    need(pstore.index("ExecStartPre=-@LIBEXECDIR@/bv-pstore-count /sys/fs/pstore")
+         < pstore.index(prepare) < pstore.index(archive) < pstore.index(prune),
+         "pstore must count, prepare, archive, then enforce the final cap")
 
     conf = ConfigParser()
     conf.read(RAUC / "files/system.conf")

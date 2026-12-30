@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+
+SCRIPTS = Path(__file__).resolve().parent
+FRAGMENT = SCRIPTS.parent / "meta-beaglev-rt/recipes-kernel/linux/files/bv-hardening.cfg"
+
+
+class BuildHardeningTest(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+
+    def check(self, *args, script="check-build-hardening.py"):
+        return subprocess.run([sys.executable, SCRIPTS / script, *args], capture_output=True, text=True)
+
+    def test_static_and_resolved_compiler_policy(self):
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        env = self.root / "target.env"
+        expected = ('MACHINE="beaglev-fire"\n'
+                    'TARGET_CC_ARCH="-fstack-clash-protection -D_FORTIFY_SOURCE=3"\n'
+                    'export CFLAGS="-O2 -mtune=sifive-5-series"\n')
+        env.write_text(expected)
+        result = self.check("--env", env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for flag in ("-fstack-clash-protection", "-mtune=sifive-5-series", "-D_FORTIFY_SOURCE=3"):
+            with self.subTest(flag=flag):
+                env.write_text(expected.replace(flag, ""))
+                result = self.check("--env", env)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"missing {flag}", result.stderr)
+
+    def test_resolved_kconfig(self):
+        config = self.root / ".config"
+        original = FRAGMENT.read_text()
+        config.write_text(original)
+        result = self.check("--kconfig", config)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for contents, message in (
+            ("", "missing"),
+            (original.replace("CONFIG_DEBUG_WX=y", "CONFIG_DEBUG_WX=n"), "CONFIG_DEBUG_WX expected y"),
+            (original + "\nCONFIG_BPF_SYSCALL=y\n", "CONFIG_BPF_SYSCALL expected n"),
+        ):
+            config.write_text(contents)
+            result = self.check("--kconfig", config)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(message, result.stderr)
+
+    def test_elf_policy(self):
+        def compile_elf(name, *flags):
+            result = subprocess.run(["cc", "-x", "c", "-", "-o", self.root / name, *flags],
+                                    input="int main(void) { return 0; }\n", text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+        result = self.check("--elf-dir", self.root)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no executable or shared-object ELF files checked", result.stderr)
+        compile_elf("app", "-fPIE", "-pie", "-Wl,-z,relro,-z,now,-z,noexecstack")
+        compile_elf("library.so", "-fPIC", "-shared", "-Wl,-z,relro,-z,now,-z,noexecstack")
+        compile_elf("object.o", "-c")
+        (self.root / "link").symlink_to("app")
+        result = self.check("--elf-dir", self.root)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("2 executables and shared objects passed", result.stdout)
+
+        compile_elf("weak", "-fno-pie", "-no-pie", "-Wl,-z,norelro,-z,lazy,-z,execstack")
+        (self.root / "truncated").write_bytes(b"\x7fELF")
+        result = self.check("--elf-dir", self.root)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("weak: missing PIE, Full RELRO, NX stack", result.stderr)
+        self.assertIn("truncated:", result.stderr)
+
+    def test_package_policy(self):
+        script = "check-package-policy.py"
+        result = self.check(script=script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        env = self.root / "nftables.env"
+        header = 'PN="nftables"\nMACHINE="beaglev-fire"\n'
+        env.write_text(header + 'PACKAGECONFIG=""\nPTEST_ENABLED="0"\n')
+        result = self.check("--nftables-env", env, script=script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for contents, message in (
+            ('PTEST_ENABLED="0"\n', "PACKAGECONFIG is missing"),
+            ('PACKAGECONFIG="json"\nPTEST_ENABLED="0"\n', "PACKAGECONFIG forbidden: json"),
+            ('PACKAGECONFIG=""\nPTEST_ENABLED="1"\n', "PTEST_ENABLED must be 0"),
+        ):
+            env.write_text(header + contents)
+            result = self.check("--nftables-env", env, script=script)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(message, result.stderr)
+
+    def test_dev_and_release_manifests(self):
+        script = "check-package-policy.py"
+        dev, release = self.root / "dev.manifest", self.root / "release.manifest"
+        lines = "rt-tests riscv64 1.0\nstrace riscv64 2.0\ntmux riscv64 3.0\n"
+        dev.write_text(lines)
+        release.write_text(lines)
+        args = ("--dev-manifest", dev, "--release-manifest", release)
+        result = self.check(*args, script=script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("dev and release contain the same 3 packages", result.stdout)
+        for contents, message in (
+            ("", "image manifest has no packages"),
+            ("tmux", "expected a package, architecture, and version"),
+            (lines.split("\n", 1)[1], "dev-only: rt-tests"),
+        ):
+            release.write_text(contents)
+            result = self.check(*args, script=script)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(message, result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

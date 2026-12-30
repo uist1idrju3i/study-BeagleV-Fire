@@ -2,11 +2,11 @@
 part /boot --source bootimg-partition --fstype=vfat --label boot --part-name bv-boot --active --fixed-size 64M --align 4096
 part --source rawcopy --sourceparams="file=payload.bin" --part-name bv-hss --part-type 21686148-6449-6E6F-744E-656564454649 --fixed-size 8M --align 4096
 part --part-name=bv-env --fstype=none --offset=80M --fixed-size=4M
-part --source rawcopy --sourceparams="file=${IMGDEPLOYDIR}/${IMAGE_LINK_NAME}.boot.img" --part-name bv-boot-a --fixed-size 64M --align 4096
-part --source rawcopy --sourceparams="file=${IMGDEPLOYDIR}/${IMAGE_LINK_NAME}.rootfs.img" --part-name bv-root-a --fixed-size 2048M --align 4096
-part --source rawcopy --sourceparams="file=${IMGDEPLOYDIR}/${IMAGE_LINK_NAME}.verity.img" --part-name bv-verity-a --fixed-size 64M --align 4096
-part --source rawcopy --sourceparams="file=${IMGDEPLOYDIR}/${IMAGE_LINK_NAME}.boot.img" --part-name bv-boot-b --fixed-size 64M --align 4096
-part --source rawcopy --sourceparams="file=${IMGDEPLOYDIR}/${IMAGE_LINK_NAME}.rootfs.img" --part-name bv-root-b --fixed-size 2048M --align 4096
-part --source rawcopy --sourceparams="file=${IMGDEPLOYDIR}/${IMAGE_LINK_NAME}.verity.img" --part-name bv-verity-b --fixed-size 64M --align 4096
+part --source rawcopy --sourceparams="file=${IMGDEPLOYDIR}/${IMAGE_LINK_NAME}.slot/boot.img" --part-name bv-boot-a --fixed-size 64M --align 4096
+part --source rawcopy --sourceparams="file=${IMGDEPLOYDIR}/${IMAGE_LINK_NAME}.slot/rootfs.img" --part-name bv-root-a --fixed-size 2048M --align 4096
+part --source rawcopy --sourceparams="file=${IMGDEPLOYDIR}/${IMAGE_LINK_NAME}.slot/verity.img" --part-name bv-verity-a --fixed-size 64M --align 4096
+part --source rawcopy --sourceparams="file=${IMGDEPLOYDIR}/${IMAGE_LINK_NAME}.slot/boot.img" --part-name bv-boot-b --fixed-size 64M --align 4096
+part --source rawcopy --sourceparams="file=${IMGDEPLOYDIR}/${IMAGE_LINK_NAME}.slot/rootfs.img" --part-name bv-root-b --fixed-size 2048M --align 4096
+part --source rawcopy --sourceparams="file=${IMGDEPLOYDIR}/${IMAGE_LINK_NAME}.slot/verity.img" --part-name bv-verity-b --fixed-size 64M --align 4096
 part /data --fstype=btrfs --label bv-data --part-name bv-data --fixed-size 9200M --align 4096
 bootloader --ptable gpt

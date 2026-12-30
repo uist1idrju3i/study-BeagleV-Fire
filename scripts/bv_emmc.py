@@ -143,6 +143,22 @@ def ensure_inactive(node, rdev):
     return target_info(device_tree(node), node, identity, Path("/sys/class/block"))
 
 
+def normalize_cid(value):
+    cid = value.strip().lower()
+    need(re.fullmatch(r"[0-9a-f]{32}", cid), "eMMC CID must be 32 hexadecimal digits")
+    return cid
+
+
+def verify_cid(rdev, expected, sys_devices=Path("/sys/dev/block")):
+    expected = normalize_cid(expected)
+    identity = f"{os.major(rdev)}:{os.minor(rdev)}"
+    try:
+        actual = normalize_cid((sys_devices / identity / "device/cid").read_text(encoding="ascii"))
+    except (OSError, ValueError) as error:
+        raise ValueError("cannot read a valid CID for target eMMC") from error
+    need(actual == expected, "target eMMC CID mismatch")
+
+
 def discard_extent(start, end, granularity):
     offset = (start + granularity - 1) // granularity * granularity
     limit = end // granularity * granularity
@@ -150,7 +166,7 @@ def discard_extent(start, end, granularity):
     return offset, limit - offset
 
 
-def provision(node, image, bmap, erase):
+def provision(node, image, bmap, erase, cid=None):
     need(re.fullmatch(r"/dev/mmcblk[0-9]+", node), "use a whole native eMMC device (/dev/mmcblkN)")
     need(image.is_file() and bmap.is_file() and image != bmap, "image and bmap must be regular files")
     size = image.stat().st_size
@@ -166,11 +182,14 @@ def provision(node, image, bmap, erase):
         need(capacity - 33 * SECTOR - image_end >= MIN_TAIL, "insufficient unallocated eMMC tail")
         tail = discard_extent(image_end, capacity - 33 * SECTOR, granularity)
         holes = bmap_holes(image, bmap, size)
+        if erase:
+            ensure_inactive(node, st.st_rdev)
+        if cid is not None:
+            verify_cid(st.st_rdev, cid)
         if not erase:
             print(f"Dry run: {node}; tail={capacity - 33 * SECTOR - image_end} bytes; no writes")
             return
 
-        ensure_inactive(node, st.st_rdev)
         pinned = f"/proc/{os.getpid()}/fd/{disk}"
         # bmaptool skips unmapped sectors; discard alone need not make them read as zero.
         for offset, length in holes:
@@ -192,13 +211,14 @@ def main():
     parser.add_argument("--device", required=True, help="whole native eMMC, e.g. /dev/mmcblk0")
     parser.add_argument("--image", required=True, type=Path, help="uncompressed factory .wic")
     parser.add_argument("--bmap", required=True, type=Path, help="matching .wic.bmap")
+    parser.add_argument("--cid", help="verify the target eMMC's 32-hex-digit CID before provisioning")
     args = parser.parse_args()
     try:
         if args.erase:
             need(os.geteuid() == 0, "--erase requires root")
             for tool in ("bmaptool", "blkdiscard"):
                 need(shutil.which(tool), f"missing host tool: {tool}")
-        provision(args.device, args.image.resolve(), args.bmap.resolve(), args.erase)
+        provision(args.device, args.image.resolve(), args.bmap.resolve(), args.erase, args.cid)
     except (OSError, ValueError, KeyError, TypeError, ET.ParseError, subprocess.CalledProcessError) as error:
         sys.exit(f"bv-emmc-provision: {error}")
 
