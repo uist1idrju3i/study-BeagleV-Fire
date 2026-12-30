@@ -40,7 +40,7 @@ DIAGNOSTIC_POLICY = {
         "HARDLOCKUP_DETECTOR_BUDDY", "PANIC_ON_OOPS"), "y")
     | {"DEFAULT_HUNG_TASK_TIMEOUT": "120", "PANIC_TIMEOUT": "60"},
     "bv-diagnostics.cfg": dict.fromkeys((
-        "FTRACE", "TRACING", "ENABLE_DEFAULT_TRACERS", "DYNAMIC_DEBUG", "PRINTK_CALLER"), "y")
+        "FTRACE", "TRACING", "FTRACE_SYSCALLS", "DYNAMIC_DEBUG", "PRINTK_CALLER"), "y")
     | dict.fromkeys(("FUNCTION_TRACER", "FUNCTION_GRAPH_TRACER", "STACK_TRACER",
                      "HWLAT_TRACER", "OSNOISE_TRACER"), "n"),
     "bv-ubsan.cfg": dict.fromkeys(("UBSAN", "UBSAN_BOUNDS", "UBSAN_SHIFT"), "y") | {"UBSAN_TRAP": "n"},
