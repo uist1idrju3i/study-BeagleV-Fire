@@ -1,0 +1,63 @@
+#include <tunables/global>
+
+profile bv-boot-health {
+  #include <abstractions/base>
+
+  @LIBEXECDIR@/bv-boot-health rix,
+  /{,usr/}bin/{sh,dash,bash,ash,busybox,busybox.nosuid,busybox.suid} ix,
+  /{,usr/}bin/{awk,gawk,mawk,awk.busybox,awk.coreutils,awk.gawk,awk.mawk} ix,
+  @{PROC}/cmdline r,
+  @{PROC}/sys/kernel/random/boot_id r,
+  /sys/fs/pstore/ r,
+  /sys/fs/pstore/* r,
+  /sys/devices/system/edac/mc/ r,
+  /sys/devices/system/edac/mc/mc[0-9]*/{ce_count,ue_count} r,
+  /sys/block/ r,
+  /sys/devices/**/block/mmcblk[0-9]*/device/{type,life_time} r,
+  /sys/devices/**/mmc[0-9]*:*/{type,life_time} r,
+  /sys/block/mmcblk[0-9]*/device/{type,life_time} r,
+}
+
+profile beaglev-rt-led {
+  #include <abstractions/base>
+
+  @BINDIR@/beaglev-rt-led rix,
+  capability sys_nice,
+  capability ipc_lock,
+  /dev/bv_rt_led_gpio rw,
+  /dev/gpiochip[0-9]* rw,
+  owner /run/beaglev-rt-led/ rw,
+  owner /run/beaglev-rt-led/{samples,histogram}.csv rw,
+  owner /run/beaglev-rt-led/.{samples,histogram}.?????? rw,
+  /run/systemd/notify w,
+}
+
+profile sshd flags=(complain) {
+  #include <abstractions/base>
+  @SBINDIR@/sshd rix,
+  /etc/ssh/sshd_config{,.d/**} r,
+  /etc/ssh/sshd_config_readonly r,
+  /data/ssh/ssh_host_ecdsa_key{,.pub} r,
+}
+
+profile rauc flags=(complain) {
+  #include <abstractions/base>
+  @BINDIR@/rauc rix,
+  /etc/rauc/** r,
+  /data/rauc/ rw,
+  /data/rauc/** rwk,
+}
+
+profile unbound flags=(complain) {
+  #include <abstractions/base>
+  @SBINDIR@/unbound rix,
+  /etc/unbound/** r,
+}
+
+profile chronyd flags=(complain) {
+  #include <abstractions/base>
+  @SBINDIR@/chronyd rix,
+  /etc/chrony{.conf,/**} r,
+  /data/chrony/ rw,
+  /data/chrony/** rwk,
+}

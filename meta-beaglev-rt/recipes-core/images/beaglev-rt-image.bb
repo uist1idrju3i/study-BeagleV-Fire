@@ -14,6 +14,8 @@ ROOTFS_POSTPROCESS_COMMAND:append = " bv_install_shared_ssh_key;"
 do_rootfs[file-checksums] += "${BV_SHARED_SSH_PUBLIC_KEY}:True"
 
 IMAGE_INSTALL += " \
+    auditd \
+    beaglev-rt-apparmor \
     beaglev-rt-config \
     beaglev-rt-led \
     beaglev-rt-storage \
