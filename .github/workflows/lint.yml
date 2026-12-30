@@ -142,6 +142,20 @@ jobs:
               *-dev|*-release) lock=kas/product/beaglev-fire-rt.lock.yml ;;
               *) lock="kas/$config.lock.yml" ;;
             esac
+            "$kas" dump --format json "kas/$config.yml" > "$KAS_WORK_DIR/config.json"
+            python3 - "$KAS_WORK_DIR/config.json" "$lock" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1]) as source:
+              config = json.load(source)
+          overrides = config.get("overrides", {}).get("repos", {})
+          for name, repo in config["repos"].items():
+              pin = (repo or {}).get("commit")
+              locked = overrides.get(name, {}).get("commit")
+              if pin and pin != locked:
+                  sys.exit(f"{sys.argv[2]}: {name} pins {pin} but the lock specifies {locked or 'no commit'}")
+          PY
             "$kas" dump --lock "kas/$config.yml" > "$KAS_WORK_DIR/lock.yml"
             diff -u "$lock" "$KAS_WORK_DIR/lock.yml"
             printf 'Verified %s against %s\n' "kas/$config.yml" "$lock"
