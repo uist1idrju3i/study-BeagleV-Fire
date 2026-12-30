@@ -51,12 +51,25 @@ class BootLogTest(unittest.TestCase):
 
     def test_successful_boot_does_not_confirm_restart(self):
         for banner in ("<6>[    0.001] Linux version 6.18", "Booting Linux on hart 1",
+                       "[    0.000000][    T0] Linux version 6.18",
                        "\x1b[32mOpenSBI v1.7\x1b[0m"):
             with self.subTest(banner=banner):
                 result = self.run_log("BV_RAUC_MARK_GOOD result=ok\n" + banner +
                                       "\nsystemd[1]: Starting RAUC health check\n")
                 self.assertEqual(result.returncode, 1)
                 self.assertIn("QEMU boot log:2: RAUC mark-good not confirmed", result.stderr)
+
+    def test_printk_caller_warnings(self):
+        result = self.run_log(
+            "[    0.000000][    T0] Linux version 6.18\n"
+            "[   12.345678][  T123] WARNING: task warning\n"
+            "[   13.000000][    C2] <3> driver error with priority\n"
+            "BV_RAUC_MARK_GOOD result=ok\n"
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.count("kernel error or warning"), 2)
+        self.assertIn("QEMU boot log:2: kernel error or warning", result.stderr)
+        self.assertIn("QEMU boot log:3: kernel error or warning", result.stderr)
 
     def test_restart_can_confirm_its_own_boot(self):
         result = self.run_log("BV_RAUC_MARK_GOOD result=ok\nOpenSBI v1.7\nBooting Linux\n"

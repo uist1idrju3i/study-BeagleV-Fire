@@ -8,7 +8,7 @@ import sys
 
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 KERNEL = re.compile(
-    r"^\s*(?:<(\d+)>\s*)?(?:\[\s*\d+\.\d+\s*\]\s*)?(?:kernel:\s*)?"
+    r"^\s*(?:<(\d+)>\s*)?(?:\[\s*\d+\.\d+\s*\](?:\s*\[\s*[TC]\d+\])?\s*)?(?:kernel:\s*)?"
     r"(?:<(\d+)>\s*)?(.*)$", re.I,
 )
 KERNEL_WARNING = re.compile(r"^(?:warn(?:ing)?|err(?:or)?|BUG|Oops|Kernel panic)\b", re.I)
