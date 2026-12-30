@@ -48,3 +48,70 @@
 リポジトリ直下で `python3 scripts/check-doc-reference.py` を実行すると文書の項目表を照合できます。この検査の対象は文書にある値と識別子です。説明の正しさ、BitBake の実効値、GitHub Pages での公開状態は判定しません。
 
 QEMU の汎用 `virt` モデルと BeagleV-Fire の実機では、確かめられる項目が異なります。[段階検証](next-stage-qualification.md)に示すとおり、サービスの起動順、再起動制限、名前解決は QEMU の対象です。Auto Update、Golden 領域の実状態、GPIO と IRQ、RTL のピン割当て、eMMC の電源断、負荷下の RT 遅延は実機で確認します。
+
+## 設定の出典パス
+
+各文書がファイル名だけで参照する設定の出典です。同名の設定を区別するため、リポジトリ直下からのパスを示します。
+
+- `meta-beaglev-rt/recipes-bsp/hss-payload-generator-native/hss-payload-generator-native.bbappend`
+- `meta-beaglev-rt/recipes-bsp/u-boot/u-boot-mchp_%.bbappend`
+- `meta-beaglev-rt/recipes-core/apparmor/beaglev-rt-apparmor.bb`
+- `meta-beaglev-rt/recipes-core/apparmor/files/bv-applications.apparmor`
+- `meta-beaglev-rt/recipes-core/images/beaglev-rt-image-dev.bb`
+- `meta-beaglev-rt/recipes-core/images/beaglev-rt-image-sgl.bb`
+- `meta-beaglev-rt/recipes-core/images/beaglev-rt-image.bb`
+- `meta-beaglev-rt/recipes-core/images/beaglev-verity-initramfs.bb`
+- `meta-beaglev-rt/recipes-core/network/beaglev-network.bb`
+- `meta-beaglev-rt/recipes-core/network/chrony_%.bbappend`
+- `meta-beaglev-rt/recipes-core/network/files/10-bv-ethernet.link`
+- `meta-beaglev-rt/recipes-core/network/files/10-bv-ethernet.network`
+- `meta-beaglev-rt/recipes-core/network/files/70-bv-ethernet-irq.rules`
+- `meta-beaglev-rt/recipes-core/network/files/90-bv-hardening.conf`
+- `meta-beaglev-rt/recipes-core/network/files/90-bv-resolved.conf`
+- `meta-beaglev-rt/recipes-core/network/files/bv-ethernet-irq`
+- `meta-beaglev-rt/recipes-core/network/files/bv-firewall.nft`
+- `meta-beaglev-rt/recipes-core/network/files/bv-network-drops`
+- `meta-beaglev-rt/recipes-core/network/files/bv-network-drops.apparmor`
+- `meta-beaglev-rt/recipes-core/network/files/chrony.conf`
+- `meta-beaglev-rt/recipes-core/network/files/unbound.conf`
+- `meta-beaglev-rt/recipes-core/network/irqbalance_1.9.5.bb`
+- `meta-beaglev-rt/recipes-core/network/openssh_%.bbappend`
+- `meta-beaglev-rt/recipes-core/network/unbound_%.bbappend`
+- `meta-beaglev-rt/recipes-core/rauc/beaglev-rt-bundle.bb`
+- `meta-beaglev-rt/recipes-core/rauc/files/0001-signature-use-sha512-for-mldsa.patch`
+- `meta-beaglev-rt/recipes-core/rauc/files/bv-rauc-mark-good`
+- `meta-beaglev-rt/recipes-core/rauc/files/fw_env.config`
+- `meta-beaglev-rt/recipes-core/rauc/files/system.conf`
+- `meta-beaglev-rt/recipes-core/rauc/rauc-conf.bbappend`
+- `meta-beaglev-rt/recipes-core/rauc/rauc-native_%.bbappend`
+- `meta-beaglev-rt/recipes-core/rauc/rauc_%.bbappend`
+- `meta-beaglev-rt/recipes-core/rt-config/beaglev-rt-config.bb`
+- `meta-beaglev-rt/recipes-core/rt-config/files/90-bv-hardening.conf`
+- `meta-beaglev-rt/recipes-core/rt-config/files/91-bv-memory.conf`
+- `meta-beaglev-rt/recipes-core/rt-config/files/91-bv-rt.conf`
+- `meta-beaglev-rt/recipes-core/rt-config/files/bv-boot-metrics`
+- `meta-beaglev-rt/recipes-core/rt-led/beaglev-rt-led.bb`
+- `meta-beaglev-rt/recipes-core/rt-led/files/70-bv-rt-led-gpio.rules`
+- `meta-beaglev-rt/recipes-core/rt-led/files/beaglev-rt-led.c`
+- `meta-beaglev-rt/recipes-core/storage/beaglev-ab-boot.bb`
+- `meta-beaglev-rt/recipes-core/storage/beaglev-rt-storage.bb`
+- `meta-beaglev-rt/recipes-core/storage/beaglev-verity-init.bb`
+- `meta-beaglev-rt/recipes-core/storage/bv-ab-image.inc`
+- `meta-beaglev-rt/recipes-core/storage/files/10-bv-persistent.conf`
+- `meta-beaglev-rt/recipes-core/storage/files/60-bv-emmc-scheduler.rules`
+- `meta-beaglev-rt/recipes-core/storage/files/bv-boot-health`
+- `meta-beaglev-rt/recipes-core/storage/files/bv-coredump.conf`
+- `meta-beaglev-rt/recipes-core/storage/files/bv-journal-tmpfiles.conf`
+- `meta-beaglev-rt/recipes-core/storage/files/bv-pstore-count`
+- `meta-beaglev-rt/recipes-core/storage/files/bv-pstore-retain.c`
+- `meta-beaglev-rt/recipes-core/storage/files/bv-slot.py`
+- `meta-beaglev-rt/recipes-core/storage/files/bv-verity-init`
+- `meta-beaglev-rt/recipes-core/storage/files/bv-zram`
+- `meta-beaglev-rt/recipes-core/systemd/systemd_%.bbappend`
+- `meta-beaglev-rt/recipes-devtools/mmc/files/0001-Drop-the-fixed-fortify-level.patch`
+- `meta-beaglev-rt/recipes-devtools/mmc/mmc-utils_git.bbappend`
+- `meta-beaglev-rt/recipes-kernel/kexec/kexec-tools_%.bbappend`
+- `meta-beaglev-rt/recipes-kernel/linux/files/0002-kbuild-relative-source-paths.patch`
+- `meta-beaglev-rt/recipes-kernel/linux/linux-mchp_%.bbappend`
+- `meta-beaglev-rt/recipes-kernel/linux/linux-yocto-fitimage.bbappend`
+- `meta-beaglev-rt/scripts/bv-squashfs-sort.py`

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import re
 import subprocess
+import unicodedata
 from collections import Counter
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -10,12 +11,15 @@ ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 SOURCE_URL = "https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/"
 BUILD_RE = re.compile(r"^\s*([\w:$\{\}.-]+(?:\[[\w-]+\])?)\s*[:?+.]*=")
-BUILD_FLAGS_RE = re.compile(r"(?<![\w/])-(?:[fDmwWO][\w=-]+|O0)\b")
+BUILD_FLAGS_RE = re.compile(r"(?<![\w/.-])-(?:[fDmwWO][\w=.-]+|std=[\w+.-]+|pthread)(?![\w=.+/-])")
 PACKAGES_RE = re.compile(r'^\s*(?:IMAGE_INSTALL(?::[^ =]+)?|PACKAGE_INSTALL)\s*[+?:]?=\s*"([^"]*)"', re.M)
 KCONFIG_RE = re.compile(r"^(?:(CONFIG_\w+)=(.+)|# (CONFIG_\w+) is not set)$")
 SYSCTL_RE = re.compile(r"^-?(\w+(?:\.\w+)+)\s*=\s*(.+)$")
 SYSTEMD_SECTIONS = {"Unit", "Service", "Mount", "Timer", "Slice", "Manager", "Install"}
 UNIT_SUFFIXES = {".service", ".mount", ".timer", ".slice", ".socket", ".path", ".target"}
+MARKDOWN_LINK_RE = re.compile(r"\]\(([^\s)]+)\)")
+ATX_HEADING_RE = re.compile(r"^ {0,3}#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$")
+FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
 def tracked_sources():
@@ -26,14 +30,20 @@ def tracked_sources():
     return [ROOT / name for name in names.split("\0") if name]
 
 
-def table_rows(markdown, heading=None):
+def table_rows(markdown, heading=None, *, systemd=False):
     if heading is not None:
         sections = re.split(r"^## (.+)$", markdown, flags=re.M)
         markdown = dict(zip(sections[1::2], sections[2::2])).get(heading, "")
-    return Counter(
-        tuple(re.findall(r"`([^`]+)`", line))
-        for line in markdown.splitlines() if line.startswith("| ")
-    )
+    rows = Counter()
+    for line in markdown.splitlines():
+        if not line.startswith("| "):
+            continue
+        if systemd and (match := re.match(r"^\| `([^`]+)` \| `([^`]+)` \| 空 \|", line)):
+            row = (*match.groups(), "")
+        else:
+            row = tuple(re.findall(r"`([^`]+)`", line))
+        rows[row] += 1
+    return rows
 
 
 def systemd_rows(content):
@@ -43,7 +53,45 @@ def systemd_rows(content):
             section = line[1:-1]
         if section in SYSTEMD_SECTIONS and re.match(r"^\w+=", line):
             key, value = line.split("=", 1)
-            yield (section, key, value.replace("|", r"\|")) if value else (section, key)
+            yield section, key, value.replace("|", r"\|")
+
+
+def heading_anchors(markdown):
+    anchors = set()
+    fence = None
+    previous = ""
+    for line in markdown.splitlines():
+        if match := FENCE_RE.fullmatch(line):
+            marker, suffix = match.groups()
+            if fence is None:
+                fence = marker
+            elif marker.startswith(fence) and not suffix.strip():
+                fence = None
+            previous = ""
+            continue
+        if fence:
+            continue
+        if match := ATX_HEADING_RE.fullmatch(line):
+            heading = match[1]
+        elif previous and re.fullmatch(r" {0,3}(?:=+|-+)[ \t]*", line):
+            heading = previous
+        else:
+            previous = line.strip() if not line.startswith(("    ", "\t")) else ""
+            continue
+        previous = ""
+        heading = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", heading)
+        heading = re.sub(r"<[^>]+>", "", heading)
+        slug = "".join(
+            char for char in heading.lower().replace(" ", "-")
+            if char in "-_" or unicodedata.category(char)[0] in "LMN"
+        )
+        anchor = slug
+        suffix = 1
+        while anchor in anchors:
+            anchor = f"{slug}-{suffix}"
+            suffix += 1
+        anchors.add(anchor)
+    return anchors
 
 
 def build_inputs(source, content):
@@ -78,6 +126,11 @@ def check():
         "build-options.md", "boot-and-fit.md", "storage-rauc.md",
     ))
     references = "\n".join(doc.read_text() for doc in DOCS.glob("*.md"))
+    source_paths = {
+        unquote(urlsplit(link).path.removeprefix(urlsplit(SOURCE_URL).path))
+        for link in MARKDOWN_LINK_RE.findall(references) if link.startswith(SOURCE_URL)
+    }
+    documented_flags = set(BUILD_FLAGS_RE.findall(build))
 
     def require(group, label, found):
         counts[group] += 1
@@ -88,8 +141,8 @@ def check():
         content = source.read_text()
         relative = source.relative_to(ROOT).as_posix()
         require("configuration files", relative,
-                relative in references or bool(re.search(
-                    rf"(?<![\w-]){re.escape(source.name)}(?![\w.-])", references)))
+                relative in source_paths or bool(re.search(
+                    rf"(?<![\w./%-]){re.escape(relative)}(?![\w./%-])", references)))
         if source.suffix == ".cfg":
             rows = table_rows(
                 boot if source.name == "bv-ab-env.cfg" else kernel,
@@ -110,7 +163,7 @@ def check():
             expected = Counter(systemd_rows(content))
             if expected or source.suffix in UNIT_SUFFIXES:
                 require("systemd files", relative, SOURCE_URL + relative in units)
-                rows = table_rows(units, source.name)
+                rows = table_rows(units, source.name, systemd=True)
                 for row, count in expected.items():
                     require("systemd directives", f"{source.name}: {row}",
                             sum(n for candidate, n in rows.items() if candidate[:len(row)] == row) >= count)
@@ -123,7 +176,7 @@ def check():
                 require("image packages", f"{source.name}: {package}", f"`{package}`" in build)
         if source.name in {"beaglev-fire-rt.yml", "linux-mchp_%.bbappend", "beaglev-rt-led.bb"}:
             for flag in set(BUILD_FLAGS_RE.findall(content)):
-                require("build flags", f"{source.name}: {flag}", flag in build)
+                require("build flags", f"{source.name}: {flag}", flag in documented_flags)
         if source.name == "bv-rt.cfg":
             line = next(line for line in content.splitlines() if line.startswith("CONFIG_CMDLINE="))
             for arg in line.split("=", 1)[1].strip('"').split():
@@ -136,15 +189,21 @@ def check():
                     require("boot arguments", arg, f"`{arg}`" in boot)
 
     for doc in DOCS.rglob("*.md"):
-        for link in re.findall(r"\]\(([^\s)]+)\)", doc.read_text()):
+        markdown = doc.read_text()
+        for link in MARKDOWN_LINK_RE.findall(markdown):
             parsed = urlsplit(link)
-            if not parsed.path or parsed.scheme or parsed.netloc:
+            if parsed.scheme or parsed.netloc:
                 if link.startswith(SOURCE_URL):
                     target = ROOT / unquote(link.removeprefix(SOURCE_URL).split("#")[0])
                     require("source links", f"{doc.name}: {link}", target.is_file())
                 continue
-            target = (doc.parent / unquote(parsed.path)).resolve()
+            if not parsed.path and not parsed.fragment:
+                continue
+            target = (doc.parent / unquote(parsed.path)).resolve() if parsed.path else doc
             require("relative links", f"{doc.name}: {link}", target.is_relative_to(DOCS) and target.exists())
+            if parsed.fragment and target.is_relative_to(DOCS) and target.suffix.lower() == ".md" and target.is_file():
+                require("heading anchors", f"{doc.name}: {link}",
+                        unquote(parsed.fragment) in heading_anchors(markdown if target == doc else target.read_text()))
 
     for group, total in sorted(counts.items()):
         print(f"{group}: {total} checked")

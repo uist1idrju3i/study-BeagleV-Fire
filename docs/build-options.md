@@ -85,6 +85,10 @@ RT 製品はこの SDK レシピを継承しません。独自のパッケージ
 | `KERNEL_EXTRA_ARGS:append:beaglev-fire` | `KCFLAGS=-mtune=sifive-5-series` をカーネルにも適用する。 |
 | `EXTRA_OEMAKE:append:beaglev-fire` | `KBUILD_RELATIVE_SRCTREE=1` で相対ソースパスを使う。 |
 
+**CFR（制御フローの冗長検査）はユーザー空間向けの設定で、製品カーネルには適用していません。** RT 共通の `TARGET_CFLAGS` と `TARGET_CXXFLAGS` が対象の RISC-V C/C++ レシピに `-fharden-control-flow-redundancy` を加えます。glibc は例外で、両方のフラグ一覧から CFR を外します。
+
+カーネルの Yocto クラスはカーネル本体とモジュールのコンパイル前に `CFLAGS`、`CPPFLAGS`、`CXXFLAGS`、`LDFLAGS` を環境から外します。製品レシピが Kbuild に渡す追加の `KCFLAGS` は `-mtune=sifive-5-series` だけです。カーネル側の保護は [Kconfig の設定](kernel-configuration.md)で確認できます。たとえば `CONFIG_STACKPROTECTOR_STRONG` と `CONFIG_FORTIFY_SOURCE` は有効ですが、CFR とは別の機能です。
+
 `linux-mchp_%.bbappend` の `FILESEXTRAPATHS:prepend` の探索先はカーネルディレクトリとストレージ設定です。`SRC_URI:append:beaglev-fire` で製品カーネルの設定断片とパッチを登録します。`SRC_URI:append:beaglev-fire:sgl` は SGL の監査断片、`DEPENDS:append:beaglev-fire` は圧縮用の `lz4-native` の追加指定です。
 
 HSS payload のホスト側ジェネレーターは `DEPENDS:append` で `openssl-native` を指定し、`CLEANBROKEN = "1"` で上流の clean を呼ばないようにします。
