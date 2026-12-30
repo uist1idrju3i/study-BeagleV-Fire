@@ -176,7 +176,7 @@ jobs:
       - name: Install BitBake analysis dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential chrpath cpio diffstat file gawk git locales \
+          sudo apt-get install -y apparmor build-essential chrpath cpio diffstat file gawk git locales \
             python3-venv rpcsvc-proto wget xz-utils zstd
           sudo locale-gen en_US.UTF-8
           python3 -m venv "$RUNNER_TEMP/kas-venv"
@@ -185,7 +185,14 @@ jobs:
       - name: Audit dev and release with BitBake
         run: |
           export PATH="$RUNNER_TEMP/kas-venv/bin:$PATH"
-          scripts/check-product-build.sh
+          sudo apparmor_parser -r <<'APPARMOR'
+          abi <abi/4.0>,
+          profile bv-bitbake-ci flags=(unconfined) {
+            userns,
+          }
+          APPARMOR
+          trap 'sudo apparmor_parser -R <<< "profile bv-bitbake-ci {}"' EXIT
+          aa-exec -p bv-bitbake-ci -- scripts/check-product-build.sh
 
   kas-locks:
     runs-on: ubuntu-26.04
