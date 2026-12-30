@@ -85,7 +85,7 @@ def check():
     boot = (STORAGE / "files/bv-ab-boot.cmd").read_text()
     slot_args = next((line for line in boot.splitlines()
                       if "setenv bootargs" in line and "rauc.slot=" in line), "")
-    need({"ro", "panic=10", "quiet", "earlycon", "printk.time=1", "swiotlb=16384",
+    need({"ro", "panic=60", "quiet", "earlycon", "printk.time=1", "swiotlb=16384",
           "init_fatal_reboot=1", "systemd.show_status=auto", "rd.udev.log_level=3",
           "systemd.ssh_auto=0", "rauc.slot=${slot}", "bv.root=${bv_root}",
           "bv.hash=${bv_hash}", "bv.roothash=${bv_roothash}"} <= set(slot_args.replace('"', "").split()),

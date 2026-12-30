@@ -82,9 +82,12 @@ def check_cpu_and_kernel():
     contains(RT / "90-bv-hardening.conf", "vm.stat_interval = 120", "kernel.randomize_va_space = 2",
              "kernel.watchdog_cpumask = 0-2", "kernel.softlockup_panic = 1",
              "kernel.hardlockup_panic = 1", "kernel.hung_task_panic = 1",
-             "kernel.hung_task_timeout_secs = 120",
+             "kernel.hung_task_timeout_secs = 120", "kernel.panic = 60", "vm.panic_on_oom = 0",
              "fs.protected_hardlinks = 1", "fs.protected_symlinks = 1",
              "fs.protected_fifos = 2", "fs.protected_regular = 2")
+    contains(RT / "90-bv-hardening.conf",
+             *("net.ipv4.conf." + scope + ".accept_source_route = 0" for scope in ("all", "default", "*")),
+             *("net.ipv6.conf." + scope + ".accept_redirects = 0" for scope in ("all", "default")))
     contains(RT / "91-bv-memory.conf", "vm.swappiness = 10", "vm.dirty_ratio = 10",
              "vm.dirty_background_ratio = 5")
     contains(KERNEL / "bv-apparmor.cfg", "CONFIG_SECURITY_APPARMOR=y",
