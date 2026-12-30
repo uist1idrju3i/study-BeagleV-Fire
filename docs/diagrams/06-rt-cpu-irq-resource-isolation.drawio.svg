@@ -69,7 +69,7 @@
     <text x="533.5" y="495.76" fill="#795026" font-size="14" font-family="Noto Sans CJK JP, sans-serif" font-weight="400" text-anchor="middle">MAC IRQ を振り分け対象外に</text>
     <text x="869.0" y="476.76" fill="#14568e" font-size="14" font-family="Noto Sans CJK JP, sans-serif" font-weight="700" text-anchor="middle">Ethernet 専有 IRQ → CPU 2</text>
     <text x="869.0" y="495.76" fill="#14568e" font-size="14" font-family="Noto Sans CJK JP, sans-serif" font-weight="400" text-anchor="middle">共有 IRQ は変更しない</text>
-    <text x="536.25" y="500" fill="#14568e" font-size="13" font-family="Noto Sans CJK JP, sans-serif" font-weight="400" text-anchor="middle">affinity=2</text>
+    <text x="536.25" y="550" fill="#14568e" font-size="13" font-family="Noto Sans CJK JP, sans-serif" font-weight="400" text-anchor="middle">affinity=2</text>
     <text x="371.0" y="472.5" fill="#795026" font-size="13" font-family="Noto Sans CJK JP, sans-serif" font-weight="400" text-anchor="middle">除外</text>
     <text x="710.5" y="617.44" fill="#795026" font-size="16" font-family="Noto Sans CJK JP, sans-serif" font-weight="700" text-anchor="middle">rt.slice：AllowedCPUs=0–3 ｜ CPU/IO Weight 10000 ｜ MemorySwapMax=0</text>
     <text x="869.0" y="692.76" fill="#795026" font-size="14" font-family="Noto Sans CJK JP, sans-serif" font-weight="700" text-anchor="middle">LED サービスの親処理</text>
