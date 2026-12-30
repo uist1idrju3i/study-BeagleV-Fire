@@ -10,9 +10,11 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+import zlib
 
 MIB = 1024**2
 SECTOR = 512
@@ -63,6 +65,22 @@ def read_gpt(node):
     verified = run("sgdisk", "--verify", node, capture=True)
     need("No problems found." in verified, f"GPT verification failed: {node}")
     return json.loads(run("sfdisk", "--json", node, capture=True))["partitiontable"]
+
+
+def verify_backup_gpt(disk, capacity):
+    final = capacity // SECTOR - 1
+    sector = os.pread(disk, SECTOR, final * SECTOR)
+    need(len(sector) == SECTOR and sector[:8] == b"EFI PART", "backup GPT missing at final LBA")
+    revision, size, checksum, reserved, current, alternate, first, last = struct.unpack_from("<4I4Q", sector, 8)
+    need(revision == 0x10000 and 92 <= size <= SECTOR and reserved == 0
+         and current == final and alternate == 1 and 34 <= first <= last == final - 33,
+         "invalid backup GPT header geometry")
+    need(zlib.crc32(sector[:16] + bytes(4) + sector[20:size]) == checksum, "backup GPT header CRC mismatch")
+    entries, count, entry_size, entry_crc = struct.unpack_from("<QIII", sector, 72)
+    need(entries == final - 32 and count == 128 and entry_size == 128,
+         "invalid backup GPT entry geometry")
+    array = os.pread(disk, count * entry_size, entries * SECTOR)
+    need(len(array) == count * entry_size and zlib.crc32(array) == entry_crc, "backup GPT entry CRC mismatch")
 
 
 def bmap_holes(image, bmap, size):
@@ -197,9 +215,13 @@ def provision(node, image, bmap, erase, cid=None):
         run("bmaptool", "copy", "--bmap", str(bmap), str(image), pinned)
         ensure_inactive(node, st.st_rdev)
         run("sgdisk", "--move-second-header", pinned)
+        os.fsync(disk)
+        verify_backup_gpt(disk, capacity)
         layout(read_gpt(pinned), capacity, MIN_TAIL)
         ensure_inactive(node, st.st_rdev)
         run("blkdiscard", "--offset", str(tail[0]), "--length", str(tail[1]), pinned)
+        os.fsync(disk)
+        verify_backup_gpt(disk, capacity)
         print(f"Provisioned {node}; discarded {tail[1]} unallocated tail bytes")
     finally:
         os.close(disk)

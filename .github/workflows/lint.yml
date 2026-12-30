@@ -79,10 +79,12 @@ jobs:
         run: |
           "$HOME/.cache/ci-tools/shellcheck-v0.12.0/shellcheck" scripts/kas-container scripts/test-rt-led.sh scripts/bv-emmc-provision \
             scripts/test-network-syntax.sh scripts/check-product-build.sh \
+            scripts/test-rauc-bundle.sh scripts/test-verity-fec.sh \
             meta-beaglev-rt/recipes-core/network/files/bv-ethernet-irq \
             meta-beaglev-rt/recipes-core/network/files/bv-network-drops \
             meta-beaglev-rt/recipes-core/rt-config/files/bv-boot-metrics \
             meta-beaglev-rt/recipes-core/storage/files/bv-zram \
+            meta-beaglev-rt/recipes-core/storage/files/bv-boot-health \
             meta-beaglev-rt/recipes-core/rauc/files/bv-rauc-mark-good
 
       - name: Check RT configuration
@@ -103,10 +105,15 @@ jobs:
       - name: Install host syntax and link test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential libsystemd-dev nftables openssh-server pkg-config
+          sudo apt-get install -y build-essential cryptsetup-bin libsystemd-dev nftables openssh-server pkg-config rauc squashfs-tools
 
       - name: Check firewall and SSH syntax
         run: scripts/test-network-syntax.sh
+
+      - name: Verify RAUC bundle signatures and dm-verity FEC
+        run: |
+          scripts/test-rauc-bundle.sh
+          scripts/test-verity-fec.sh
 
       - name: Cache libgpiod source archive
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

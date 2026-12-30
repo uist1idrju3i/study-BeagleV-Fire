@@ -1,0 +1,44 @@
+#!/bin/sh
+
+sys=${1:-/sys}
+proc=${2:-/proc}
+
+boot_id=unknown
+if [ -r "$proc/sys/kernel/random/boot_id" ]; then
+    IFS= read -r boot_id < "$proc/sys/kernel/random/boot_id" || boot_id=unknown
+    case "$boot_id" in ''|*[!0-9a-f-]*) boot_id=unknown ;; esac
+fi
+
+slot=unknown
+if [ -r "$proc/cmdline" ]; then
+    slot=$(awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^rauc[.]slot=[AB]$/) print substr($i, 11) }' "$proc/cmdline")
+    case "$slot" in A|B) ;; *) slot=unknown ;; esac
+fi
+
+pstore=unknown
+if [ -r "$sys/fs/pstore" ] && [ -x "$sys/fs/pstore" ]; then
+    pstore=0
+    for entry in "$sys"/fs/pstore/* "$sys"/fs/pstore/.[!.]* "$sys"/fs/pstore/..?*; do
+        [ -f "$entry" ] && pstore=$((pstore + 1))
+    done
+fi
+
+edac=$(awk '/^[0-9]+$/ { sum += $1; count++ }
+    END { if (count) printf "%.0f", sum; else printf "unknown" }' \
+    "$sys"/devices/system/edac/mc/mc*/ce_count 2>/dev/null) || edac=unknown
+ue=$(awk '/^[0-9]+$/ { sum += $1; count++ }
+    END { if (count) printf "%.0f", sum; else printf "unknown" }' \
+    "$sys"/devices/system/edac/mc/mc*/ue_count 2>/dev/null) || ue=unknown
+
+life=unknown
+for device in "$sys"/block/mmcblk*/device; do
+    [ -r "$device/type" ] && [ -r "$device/life_time" ] || continue
+    IFS= read -r type < "$device/type" && [ "$type" = MMC ] || continue
+    life=$(awk '$1 ~ /^0x[0-9a-fA-F]+$/ && $2 ~ /^0x[0-9a-fA-F]+$/ {
+        print $1 "/" $2; exit
+    }' "$device/life_time")
+    life=${life:-unknown}
+    break
+done
+printf 'BV_BOOT_HEALTH boot_id=%s slot=%s pstore_uncollected=%s edac_ce=%s edac_ue=%s emmc_life=%s\n' \
+    "$boot_id" "$slot" "$pstore" "$edac" "$ue" "$life"

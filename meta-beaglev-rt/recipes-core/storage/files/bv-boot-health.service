@@ -1,0 +1,13 @@
+[Unit]
+Description=Log BeagleV-Fire boot and storage health
+After=systemd-pstore.service
+
+[Service]
+Type=oneshot
+ExecStart=-@LIBEXECDIR@/bv-boot-health
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

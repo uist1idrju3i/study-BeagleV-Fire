@@ -60,6 +60,8 @@ rauc install /data/updates/beaglev-rt-bundle.raucb
 
 ## 起動ログの検査
 
-起動時の読み込み順を測定している場合は、BitBake の設定で `BV_SQUASHFS_SORT_FILE` に、ビルド環境から参照できる mksquashfs 用の並べ替えファイルの絶対パスを指定できます。未指定時は並べ替えません。QEMU や実機のシリアルログは `python3 scripts/check-qemu-boot-log.py boot.log` で検査できます。カーネルの数値ログレベルも検査するには、取得時にログレベルを出力する形式を使ってください。
+既定では `meta-beaglev-rt/files/bv-emmc-read-order` に記載された順で、ルートファイルシステム内に存在するファイルを優先します。BitBake の `BV_SQUASHFS_READ_ORDER` で順序リストを差し替えられます。無効にするには空文字に設定します。mksquashfs 形式の並べ替えファイルがある場合は、従来どおり `BV_SQUASHFS_SORT_FILE` に絶対パスを指定すると優先されます。
+
+QEMU や実機のシリアルログは `python3 scripts/check-qemu-boot-log.py boot.log` で検査できます。カーネルの数値ログレベルも検査するには、取得時にログレベルを出力する形式を使ってください。別途アクティブプローブを実行して結果をログに追記する場合は、`--require-active-probes` で最新の起動に対応する `BV_ACTIVE_PROBE check=NAME result=ok` の各行を必須にできます。`NAME` は `ssh`、`root-verity`、`btrfs`、`core-services`、`rauc` です。この検査コマンド自体はプローブを実行しません。
 
 dm-verity は信頼済みのルートハッシュに対してルートファイルシステムを検証します。この構成は FIT 自体を認証するセキュアブートを設定しないため、ブート媒体を直接書き換える攻撃への保護は含みません。実機では初期起動、更新後の切替え、起動に失敗した場合の切戻しを別々に確認してください。

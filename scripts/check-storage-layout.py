@@ -20,9 +20,20 @@ def check():
              "btrfs-tools-native" in line.split('"')[1].split() for line in image),
          "missing Wic native Btrfs tools dependency")
     need(any(line.startswith('EXTRA_IMAGECMD:squashfs-zst:append = " -Xcompression-level 22${@')
-             and "if d.getVar('BV_SQUASHFS_SORT_FILE') else ''" in line for line in image),
+             and "if d.getVar('BV_SQUASHFS_SORT_INPUT') else ''" in line for line in image),
          "SquashFS must use zstd level 22 and preserve optional sorting")
+    need('BV_SQUASHFS_READ_ORDER_DEFAULT := "${THISDIR}/../../files/bv-emmc-read-order"' in image
+         and 'BV_SQUASHFS_READ_ORDER ?= "${BV_SQUASHFS_READ_ORDER_DEFAULT}"' in image
+         and (LAYER / "files/bv-emmc-read-order").is_file()
+         and (LAYER / "scripts/bv-squashfs-sort.py").is_file(),
+         "the image must default to the layer's SquashFS boot read order")
     kernel = (STORAGE / "files/bv-storage.cfg").read_text().splitlines()
+    need({"CONFIG_SQUASHFS_FILE_DIRECT=y", "CONFIG_SQUASHFS_DECOMP_MULTI_PERCPU=y",
+          "CONFIG_SQUASHFS_COMPILE_DECOMP_MULTI_PERCPU=y"} <= set(kernel),
+         "SquashFS must decompress directly into page cache with per-CPU workers")
+    zram = (STORAGE / "files/bv-zram").read_text()
+    need("/proc/meminfo" in zram and "MemTotal:" in zram and "$2 * 512" in zram,
+         "zram must size itself to half the kernel's usable RAM")
     need("CONFIG_BTRFS_FS_POSIX_ACL=y" in kernel, "Btrfs must support POSIX ACLs for persistent journals")
     need({"CONFIG_BLK_DEV_INITRD=y", "CONFIG_RD_GZIP=y", "CONFIG_RD_ZSTD=y"} <= set(kernel),
          "the kernel must unpack both zstd and gzip initramfs archives")
@@ -98,9 +109,18 @@ def check():
     journal.read(STORAGE / "files/10-bv-persistent.conf")
     need(journal["Journal"]["Storage"] == "persistent"
          and journal["Journal"]["SystemMaxUse"] == "128M"
+         and journal["Journal"]["SystemMaxFileSize"] == "16M"
+         and journal["Journal"]["SystemKeepFree"] == "512M"
+         and journal["Journal"]["MaxRetentionSec"] == "7day"
          and journal["Journal"]["RuntimeMaxUse"] == "32M"
          and journal["Journal"].getboolean("Compress")
          and journal["Journal"]["SyncIntervalSec"] == "30s", "unexpected journal policy")
+    coredump = ConfigParser()
+    coredump.read(STORAGE / "files/bv-coredump.conf")
+    core = coredump["Coredump"]
+    need(core["Storage"] == "external" and core.getboolean("Compress")
+         and core["ProcessSizeMax"] == core["MaxUse"] == core["KeepFree"] == "64M"
+         and core["ExternalSizeMax"] == "32M", "unexpected compressed coredump budget")
     flush = ConfigParser()
     flush.read(STORAGE / "files/10-bv-journal-data.conf")
     need(set(flush["Unit"]["RequiresMountsFor"].split()) >= {"/data", "/var/volatile"}

@@ -91,12 +91,14 @@ for service in rauc.service systemd-networkd.service unbound.service chronyd.ser
 done
 
 for attempt in 1 2 3; do
-    if output=$(rauc status mark-good 2>&1); then
+    if output=$(timeout --foreground -s KILL 5s rauc status mark-good 2>&1); then
         [ -z "$output" ] || printf '%s\n' "$output"
         break
+    else
+        status=$?
     fi
-    printf '%s\n' "$output" >&2
-    transient_error "$output" || fail rauc mark_good_command_failed
+    [ -z "$output" ] || printf '%s\n' "$output" >&2
+    [ "$status" -eq 124 ] || transient_error "$output" || fail rauc mark_good_command_failed
     [ "$attempt" -lt 3 ] || fail rauc transient_retries_exhausted
     sleep 1
 done

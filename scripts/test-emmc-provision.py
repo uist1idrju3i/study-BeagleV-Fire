@@ -6,15 +6,17 @@ import os
 from pathlib import Path
 import runpy
 import stat
+import struct
 from subprocess import CalledProcessError, run
 import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+import zlib
 from unittest.mock import patch
 
 from bv_emmc import HSS_TYPE, LAYOUT, MIB, MIN_TAIL, SECTOR, bmap_holes, discard_extent, layout, provision, target_info
-from bv_emmc import main, verify_cid
+from bv_emmc import main, verify_backup_gpt, verify_cid
 
 CAPACITY = 15_750_000_128
 NODE = "/dev/mmcblk0"
@@ -165,6 +167,36 @@ class CidTest(unittest.TestCase):
 
 
 class ProvisionTest(unittest.TestCase):
+    def test_validates_final_gpt_and_entry_checksums(self):
+        final = 127
+        entries = bytes(128 * 128)
+        header = bytearray(SECTOR)
+
+        def write_header(file, current=final):
+            struct.pack_into("<8s4I4Q16sQ3I", header, 0, b"EFI PART", 0x10000, 92, 0, 0,
+                             current, 1, 34, final - 33, bytes(16), final - 32, 128, 128, zlib.crc32(entries))
+            struct.pack_into("<I", header, 16, zlib.crc32(header[:92]))
+            os.pwrite(file, header, final * SECTOR)
+
+        with TemporaryDirectory() as temp, (Path(temp) / "disk").open("w+b") as disk:
+            fd = disk.fileno()
+            size = (final + 1) * SECTOR
+            os.pwrite(fd, entries, (final - 32) * SECTOR)
+            with self.assertRaisesRegex(ValueError, "missing at final LBA"):
+                verify_backup_gpt(fd, size)
+            write_header(fd, final - 1)
+            with self.assertRaisesRegex(ValueError, "header geometry"):
+                verify_backup_gpt(fd, size)
+            write_header(fd)
+            verify_backup_gpt(fd, size)
+            os.pwrite(fd, b"x", final * SECTOR + 56)
+            with self.assertRaisesRegex(ValueError, "header CRC"):
+                verify_backup_gpt(fd, size)
+            write_header(fd)
+            os.pwrite(fd, b"x", (final - 32) * SECTOR)
+            with self.assertRaisesRegex(ValueError, "entry CRC"):
+                verify_backup_gpt(fd, size)
+
     def test_dry_run_write_and_failure_paths(self):
         with TemporaryDirectory() as temp:
             image, bmap = Path(temp) / "image", Path(temp) / "bmap"
@@ -181,6 +213,8 @@ class ProvisionTest(unittest.TestCase):
                 patch("bv_emmc.os.open", return_value=9),
                 patch("bv_emmc.os.fstat", return_value=SimpleNamespace(st_mode=stat.S_IFBLK, st_rdev=rdev)),
                 patch("bv_emmc.os.close"),
+                patch("bv_emmc.os.fsync") as sync,
+                patch("bv_emmc.verify_backup_gpt") as backup,
                 patch("bv_emmc.fcntl.flock"),
                 patch("bv_emmc.ensure_inactive", return_value=(CAPACITY, MIB)) as inactive,
                 patch("bv_emmc.bmap_holes", return_value=[(4096, 8192)]) as mapping,
@@ -190,7 +224,11 @@ class ProvisionTest(unittest.TestCase):
             ):
                 provision(NODE, image, bmap, False)
                 command.assert_not_called()
+                sync.assert_not_called()
+                backup.assert_not_called()
                 provision(NODE, image, bmap, True)
+                self.assertEqual([call.args for call in sync.call_args_list], [(9,), (9,)])
+                self.assertEqual([call.args for call in backup.call_args_list], [(9, CAPACITY), (9, CAPACITY)])
                 cid_check.assert_not_called()
                 calls = [call.args for call in command.call_args_list]
                 self.assertEqual([(cmd[0], cmd[1]) for cmd in calls], [
@@ -274,6 +312,14 @@ case ${0##*/} in
         esac
         printf '0 8 verity 1 %s 4096 4096 1 1 sha256 digest salt\n' "$devices" ;;
     systemctl) [ "$3" != "$FAILURE" ] ;;
+    timeout)
+        [ "$*" = '--foreground -s KILL 5s rauc status mark-good' ] || exit 2
+        if [ "$FAILURE" = hung ]; then
+            printf '%s\n' called >> "$CALL_LOG"
+            exit 124
+        fi
+        shift 4
+        exec "$@" ;;
     rauc) [ "$*" = 'status mark-good' ] || exit 1
         previous=0
         [ ! -f "$CALL_LOG" ] || previous=$(wc -l < "$CALL_LOG")
@@ -289,7 +335,7 @@ case ${0##*/} in
 esac
 """)
             stub.chmod(0o755)
-            for command in ("cat", "stat", "dmsetup", "systemctl", "rauc", "sleep", "reboot"):
+            for command in ("cat", "stat", "dmsetup", "systemctl", "timeout", "rauc", "sleep", "reboot"):
                 (root / command).symlink_to(stub)
             calls = root / "called"
             result = run(["sh", self.helper], capture_output=True, text=True,
@@ -338,6 +384,11 @@ esac
         result, called = self.run_health("timeout")
         self.assertEqual(result.returncode, 1)
         self.assertEqual(called, 3)
+        self.assertIn("reason=transient_retries_exhausted", result.stderr)
+
+    def test_timeout_kills_hung_attempts_without_reboot(self):
+        result, called = self.run_health("hung")
+        self.assertEqual((result.returncode, called), (1, 3))
         self.assertIn("reason=transient_retries_exhausted", result.stderr)
 
     def test_permanent_error_is_not_retried(self):

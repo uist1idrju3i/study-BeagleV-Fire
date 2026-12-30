@@ -5,14 +5,21 @@ WKS_FILE = "beaglev-fire-emmc-ab.wks.in"
 WKS_SEARCH_PATH:prepend := "${THISDIR}/../storage/wic:"
 WKS_FILE_DEPENDS:append = " btrfs-tools-native"
 WIC_CREATE_EXTRA_ARGS:append = " --no-fstab-update"
+BV_SQUASHFS_READ_ORDER_DEFAULT := "${THISDIR}/../../files/bv-emmc-read-order"
+BV_SQUASHFS_READ_ORDER ?= "${BV_SQUASHFS_READ_ORDER_DEFAULT}"
 BV_SQUASHFS_SORT_FILE ?= ""
-EXTRA_IMAGECMD:squashfs-zst:append = " -Xcompression-level 22${@' -sort ${T}/bv-squashfs.sort' if d.getVar('BV_SQUASHFS_SORT_FILE') else ''}"
-do_image_squashfs_zst[file-checksums] += "${@d.getVar('BV_SQUASHFS_SORT_FILE') + ':True' if d.getVar('BV_SQUASHFS_SORT_FILE') else ''}"
+BV_SQUASHFS_SORT_SCRIPT := "${THISDIR}/../../scripts/bv-squashfs-sort.py"
+BV_SQUASHFS_SORT_INPUT = "${@d.getVar('BV_SQUASHFS_SORT_FILE') or d.getVar('BV_SQUASHFS_READ_ORDER')}"
+EXTRA_IMAGECMD:squashfs-zst:append = " -Xcompression-level 22${@' -sort ${T}/bv-squashfs.sort' if d.getVar('BV_SQUASHFS_SORT_INPUT') else ''}"
+do_image_squashfs_zst[file-checksums] += "${@d.getVar('BV_SQUASHFS_SORT_INPUT') + ':True' if d.getVar('BV_SQUASHFS_SORT_INPUT') else ''}"
+do_image_squashfs_zst[file-checksums] += "${BV_SQUASHFS_SORT_SCRIPT}:True"
 do_image_squashfs_zst[prefuncs] += "bv_stage_squashfs_sort"
 
 bv_stage_squashfs_sort() {
     if [ -n "${BV_SQUASHFS_SORT_FILE}" ]; then
         install -m 0644 "${BV_SQUASHFS_SORT_FILE}" "${T}/bv-squashfs.sort"
+    elif [ -n "${BV_SQUASHFS_READ_ORDER}" ]; then
+        python3 "${BV_SQUASHFS_SORT_SCRIPT}" "${IMAGE_ROOTFS}" "${BV_SQUASHFS_READ_ORDER}" "${T}/bv-squashfs.sort"
     fi
 }
 
