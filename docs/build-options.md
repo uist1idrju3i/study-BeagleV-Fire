@@ -230,7 +230,9 @@ RT LED の比較パッケージは dev、release、sgl に共通です。標準 
 
 ### Rust と Wasm のビルド方針
 
-製品の Rust は Yocto が提供する安定版 1.94.1 です。Wasm のコンパイラも同じ版に固定します。両方で Rust 2024 を使います。
+製品で使う Rust 1.94.1 は固定済みの Yocto レイヤーに依存します。版を決めるのは `openembedded-core/meta/recipes-devtools/rust/rust_1.94.1.bb` です。`Cargo.toml` の `rust-version = "1.94"` はこのコンパイラに合わせた最小対応版です。
+
+共有 Wasm 用の公式コンパイラとターゲットライブラリは別途取得します。`BV_WASM_RUST = "1.94.1"` は Yocto の Rust と同じ版です。Yocto レイヤーを更新したときは両設定の互換性を再確認します。言語エディションはネイティブと Wasm の両方で Rust 2024 です。
 
 #### Cargo のパッケージとリリースプロファイル
 
