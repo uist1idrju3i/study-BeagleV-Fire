@@ -15,6 +15,7 @@
 #include <sys/mman.h>
 #include <systemd/sd-daemon.h>
 #include <time.h>
+#include <unistd.h>
 
 #define NS_PER_SECOND INT64_C(1000000000)
 
@@ -36,10 +37,12 @@ static atomic_bool watchdog_sent;
 
 static _Thread_local int64_t tick;
 static _Thread_local unsigned int sleeps;
+static _Thread_local bool pinned, page_size_checked, realtime;
 
 int __real_clock_nanosleep(clockid_t, int, const struct timespec *, struct timespec *);
 int __real_clock_gettime(clockid_t, struct timespec *);
 int __real_fsync(int);
+long __real_sysconf(int);
 
 int __wrap_fsync(int fd)
 {
@@ -56,12 +59,13 @@ int __wrap_fsync(int fd)
 int __wrap_clock_nanosleep(clockid_t clock, int flags, const struct timespec *deadline, struct timespec *remain)
 {
     assert(clock == CLOCK_MONOTONIC && flags == TIMER_ABSTIME && !remain);
+    assert(pinned && realtime);
     if (getenv("BV_LED_REAL_TIME"))
         return __real_clock_nanosleep(clock, flags, deadline, remain);
 
     const char *late = getenv("BV_LED_LATE_NS");
     tick = deadline->tv_sec * NS_PER_SECOND + deadline->tv_nsec;
-    if (!sleeps++)
+    if (!sleeps++ || (sleeps == 2 && getenv("BV_LED_LATE_TWICE")))
         tick += late ? strtoll(late, NULL, 10) : 25000;
     return 0;
 }
@@ -81,22 +85,31 @@ int __wrap_mlockall(int flags)
     return 0;
 }
 
-int __wrap_pthread_attr_setschedpolicy(pthread_attr_t *attr, int policy)
+int __wrap_pthread_setaffinity_np(pthread_t thread, size_t size, const cpu_set_t *mask)
 {
-    assert(attr && policy == SCHED_FIFO);
+    assert(pthread_equal(thread, pthread_self()) && size == sizeof(*mask));
+    assert(CPU_COUNT(mask) == 1 && CPU_ISSET(3, mask));
+    if (getenv("BV_LED_FAIL_AFFINITY"))
+        return EINVAL;
+    pinned = true;
     return 0;
 }
 
-int __wrap_pthread_attr_setschedparam(pthread_attr_t *attr, const struct sched_param *param)
+int __wrap_pthread_setschedparam(pthread_t thread, int policy, const struct sched_param *param)
 {
-    assert(attr && param->sched_priority == 80);
+    assert(pthread_equal(thread, pthread_self()) && pinned && page_size_checked);
+    assert(policy == SCHED_FIFO && param->sched_priority == 80);
+    if (getenv("BV_LED_FAIL_SCHED"))
+        return EPERM;
+    realtime = true;
     return 0;
 }
 
-int __wrap_pthread_attr_setinheritsched(pthread_attr_t *attr, int inherit)
+long __wrap_sysconf(int name)
 {
-    assert(attr && inherit == PTHREAD_EXPLICIT_SCHED);
-    return 0;
+    assert(name == _SC_PAGESIZE && pinned && !realtime);
+    page_size_checked = true;
+    return getenv("BV_LED_FAIL_PAGE_SIZE") ? -1 : __real_sysconf(name);
 }
 
 int __wrap_glob(const char *pattern, int flags, int (*errfunc)(const char *, int), glob_t *paths)
@@ -191,7 +204,7 @@ int gpiod_line_request_set_value(struct gpiod_line_request *r, unsigned int offs
         errno = EIO;
         return -1;
     }
-    if (getenv("BV_LED_FAIL_GPIO_AFTER_WATCHDOG") &&
+    if (!offset && getenv("BV_LED_FAIL_GPIO_AFTER_WATCHDOG") &&
         atomic_load_explicit(&watchdog_sent, memory_order_acquire)) {
         fputs("GPIO failed after watchdog\n", stderr);
         errno = EIO;
@@ -220,11 +233,20 @@ int sd_watchdog_enabled(int unset, uint64_t *usec)
     return getenv("BV_LED_REAL_TIME") != NULL;
 }
 
+#ifdef BV_LED_REAL_NOTIFY
+int __real_sd_notify(int unset, const char *state);
+#define sd_notify __wrap_sd_notify
+#endif
+
 int sd_notify(int unset, const char *state)
 {
-    assert(!unset);
+    assert(!unset && !pinned && !realtime);
     fprintf(stderr, "%s\n", state);
     if (!strcmp(state, "WATCHDOG=1"))
         atomic_store_explicit(&watchdog_sent, true, memory_order_release);
+#ifdef BV_LED_REAL_NOTIFY
+    return __real_sd_notify(unset, state);
+#else
     return 1;
+#endif
 }

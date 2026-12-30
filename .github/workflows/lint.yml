@@ -81,6 +81,7 @@ jobs:
             scripts/test-network-syntax.sh scripts/check-product-build.sh \
             meta-beaglev-rt/recipes-core/network/files/bv-ethernet-irq \
             meta-beaglev-rt/recipes-core/network/files/bv-network-drops \
+            meta-beaglev-rt/recipes-core/rt-config/files/bv-boot-metrics \
             meta-beaglev-rt/recipes-core/storage/files/bv-zram \
             meta-beaglev-rt/recipes-core/rauc/files/bv-rauc-mark-good
 

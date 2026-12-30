@@ -12,3 +12,5 @@ overrides:
       commit: 8ce4faa4a9c4a995672d3ff2bab6533ff6ceae02
     meta-rauc:
       commit: 38da0e5866a953e664001ba90b5edad68d68cd5d
+    meta-security:
+      commit: 3b3a25cf5d2dc252815b182daa0dbd6c9fb65d91

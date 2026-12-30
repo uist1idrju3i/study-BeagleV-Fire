@@ -10,6 +10,34 @@ import unittest
 CORE = Path(__file__).resolve().parents[1] / "meta-beaglev-rt" / "recipes-core"
 
 
+class BootMetricsTest(unittest.TestCase):
+    def test_monotonic_unit_properties_and_systemctl_failure(self):
+        with TemporaryDirectory() as directory:
+            systemctl = Path(directory) / "systemctl"
+            systemctl.write_text(
+                '#!/bin/sh\n'
+                '[ "$1" = --no-pager ] && [ "$2" = show ] && [ "$4" = -- ] || exit 2\n'
+                'case "$3" in --property=*ActiveEnterTimestampMonotonic*) ;; *) exit 2;; esac\n'
+                '[ "$5" != "${BV_FAIL_UNIT:-}" ] || exit 3\n'
+                'if [ "$5" = unbound.service ]; then\n'
+                '    printf "LoadState=loaded\\nActiveEnterTimestampMonotonic=0\\n"; exit 0\n'
+                'fi\n'
+                'printf "LoadState=loaded\\nActiveEnterTimestampMonotonic=12345\\n"\n'
+            )
+            systemctl.chmod(0o755)
+            command = ["sh", CORE / "rt-config/files/bv-boot-metrics"]
+            env = {**os.environ, "PATH": directory + ":" + os.environ["PATH"]}
+            result = subprocess.run(command, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("unit=beaglev-rt-led.service\nLoadState=loaded\nActiveEnterTimestampMonotonic=12345\n",
+                          result.stdout)
+            self.assertIn("unit=bv-rauc-mark-good.service\n", result.stdout)
+            self.assertIn("unit=unbound.service\nLoadState=loaded\nActiveEnterTimestampMonotonic=0\n", result.stdout)
+            failure = subprocess.run(command, env={**env, "BV_FAIL_UNIT": "data.mount"},
+                                     capture_output=True, text=True)
+            self.assertEqual((failure.returncode, failure.stdout), (3, "unit=data.mount\n"))
+
+
 class NetworkDropsTest(unittest.TestCase):
     def setUp(self):
         temp = TemporaryDirectory()

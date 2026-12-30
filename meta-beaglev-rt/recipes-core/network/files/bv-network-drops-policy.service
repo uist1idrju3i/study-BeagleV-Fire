@@ -1,0 +1,9 @@
+[Unit]
+Description=Load the BeagleV-Fire network drop collector AppArmor profile
+Requires=apparmor.service
+After=apparmor.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=@BASE_SBINDIR@/apparmor_parser --replace --skip-cache @DATADIR@/beaglev-network/bv-network-drops.apparmor

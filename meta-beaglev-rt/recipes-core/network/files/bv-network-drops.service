@@ -1,6 +1,7 @@
 [Unit]
 Description=Log BeagleV-Fire network drop deltas
-After=systemd-networkd.service multi-user.target
+Requires=bv-network-drops-policy.service
+After=systemd-networkd.service multi-user.target bv-network-drops-policy.service
 
 [Service]
 Type=oneshot
@@ -14,7 +15,7 @@ IOWeight=20
 MemoryHigh=16M
 MemoryMax=32M
 TasksMax=16
-RuntimeDirectory=bv-network-drops
+RuntimeDirectory=beaglev-network-drops
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
 CapabilityBoundingSet=
@@ -29,3 +30,4 @@ ProtectKernelLogs=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_UNIX
 SystemCallFilter=@system-service
+AppArmorProfile=bv-network-drops

@@ -10,6 +10,12 @@ machine: beaglev-fire
 distro: mchp-distro
 
 repos:
+  meta-security:
+    path: layers/meta-security
+    url: https://git.yoctoproject.org/meta-security.git
+    commit: 3b3a25cf5d2dc252815b182daa0dbd6c9fb65d91
+    layers:
+      .:
   meta-beaglev-rt:
     layers:
       meta-beaglev-rt:
@@ -17,7 +23,8 @@ repos:
 local_conf_header:
   beaglev-rt: |
     require conf/distro/include/lto.inc
-    DISTRO_FEATURES:append = " ipv6 systemd-resolved rauc lto"
+    DISTRO_FEATURES:append = " ipv6 systemd-resolved rauc lto apparmor"
+    SKIP_META_SECURITY_SANITY_CHECK = "1"
     LTO:pn-apparmor = ""
     LTO:pn-e2fsprogs = ""
     LTO:pn-mmc-utils = ""

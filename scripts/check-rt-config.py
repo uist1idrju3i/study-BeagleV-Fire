@@ -11,6 +11,7 @@ LAYER = ROOT / "meta-beaglev-rt"
 KERNEL = LAYER / "recipes-kernel/linux/files"
 NETWORK = LAYER / "recipes-core/network/files"
 RT = LAYER / "recipes-core/rt-config/files"
+LED = LAYER / "recipes-core/rt-led/files"
 
 
 def require(condition, message):
@@ -63,13 +64,37 @@ def check_cpu_and_kernel():
         require("# CONFIG_IPV6 is not set" not in contents and "CONFIG_IPV6=n" not in contents,
                 f"{fragment.name}: IPv6 is disabled")
 
-    for name, cpus in (("20-housekeeping.conf", "0-2"), ("rt.slice", "3")):
+    for name, cpus in (("20-housekeeping.conf", "0-2"), ("rt.slice", "0-3")):
         require(read_ini(RT / name)["Slice"]["AllowedCPUs"] == cpus, f"{name}: wrong CPU set")
+    contains(LED / "beaglev-rt-led.service", "Slice=rt.slice", "CPUAffinity=0-2",
+             "User=beaglev-rt-led", "Group=beaglev-rt-led", "DevicePolicy=closed",
+             "DeviceAllow=/dev/bv_rt_led_gpio rw", "BindsTo=dev-bv_rt_led_gpio.device",
+             "After=dev-bv_rt_led_gpio.device",
+             "ExecStart=@BINDIR@/beaglev-rt-led --chip /dev/bv_rt_led_gpio",
+             "CapabilityBoundingSet=CAP_SYS_NICE CAP_IPC_LOCK",
+             "AmbientCapabilities=CAP_SYS_NICE CAP_IPC_LOCK",
+             "NoNewPrivileges=yes", "ProtectKernelTunables=yes", "RestrictAddressFamilies=AF_UNIX")
+    gpio = (LED / "70-bv-rt-led-gpio.rules").read_text()
+    require(all(term in gpio for term in ('KERNELS=="20122000.gpio"', 'GROUP="beaglev-rt-led"',
+                                          'MODE="0660"', 'SYMLINK+="bv_rt_led_gpio"')),
+            "RT LED: GPIO group and alias must apply only to the LED controller")
+    contains(RT / "10-bv-watchdog.conf", "RuntimeWatchdogSec=15s", "RebootWatchdogSec=25s")
+    contains(RT / "90-bv-hardening.conf", "vm.stat_interval = 120", "kernel.randomize_va_space = 2",
+             "fs.protected_hardlinks = 1", "fs.protected_symlinks = 1",
+             "fs.protected_fifos = 2", "fs.protected_regular = 2")
+    contains(RT / "91-bv-memory.conf", "vm.swappiness = 10", "vm.dirty_ratio = 10",
+             "vm.dirty_background_ratio = 5")
+    contains(KERNEL / "bv-apparmor.cfg", "CONFIG_SECURITY_APPARMOR=y",
+             'CONFIG_LSM="landlock,lockdown,yama,integrity,apparmor"')
     contains(RT / "91-bv-rt.conf", "kernel.sched_rt_runtime_us = -1")
     contains(RT / "20-bv-irqbalance.conf", "Environment=IRQBALANCE_BANNED_CPULIST=2,3", "CPUAffinity=0-1")
 
 
 def check_network():
+    link = read_ini(NETWORK / "10-bv-ethernet.link")
+    require(link["Match"]["Driver"] == "macb" and link["Match"]["Type"] == "ether"
+            and link["Link"]["RxBufferSize"] == "8192" and link["Link"]["TxBufferSize"] == "4096",
+            "networkd: MACB rings must request RX 8192 and TX 4096")
     net = read_ini(NETWORK / "10-bv-ethernet.network")
     require(net["Match"]["Driver"] == "macb", "networkd: expected MACB driver")
     require(net["Network"]["DHCP"] == "yes" and net["Network"].getboolean("IPv6AcceptRA"),
@@ -177,13 +202,23 @@ def check_network():
             "sshd: the accepting socket must limit concurrent connections globally and per source")
 
     drops = read_ini(NETWORK / "bv-network-drops.service")
-    require(set(drops["Unit"]["After"].split()) == {"systemd-networkd.service", "multi-user.target"}
+    require(set(drops["Unit"]["After"].split())
+            == {"systemd-networkd.service", "multi-user.target", "bv-network-drops-policy.service"}
             and drops["Service"]["RuntimeDirectoryPreserve"] == "yes",
             "network drops: sample after normal boot and preserve the previous counters")
     contains(NETWORK / "bv-network-drops.service",
              "CPUWeight=20", "CPUSchedulingPolicy=batch", "Nice=19",
              "IOSchedulingClass=idle", "IOWeight=20", "MemoryHigh=16M", "MemoryMax=32M",
-             "TasksMax=16", "ProtectSystem=strict", "RuntimeDirectory=bv-network-drops")
+             "TasksMax=16", "ProtectSystem=strict", "RuntimeDirectory=beaglev-network-drops",
+             "Requires=bv-network-drops-policy.service", "AppArmorProfile=bv-network-drops")
+    contains(NETWORK / "bv-network-drops-policy.service", "Requires=apparmor.service",
+             "After=apparmor.service", "RemainAfterExit=yes",
+             "ExecStart=@BASE_SBINDIR@/apparmor_parser --replace --skip-cache "
+             "@DATADIR@/beaglev-network/bv-network-drops.apparmor")
+    contains(NETWORK / "bv-network-drops.apparmor", "@{PROC}/net/{snmp,snmp6} r,",
+             "@{PROC}/@{pid}/net/{snmp,snmp6} r,",
+             "owner /run/beaglev-network-drops/counters rw,",
+             "owner /run/beaglev-network-drops/counters.?????? rw,")
     contains(NETWORK / "bv-firewall.service",
              "PrivateDevices=yes", "ProtectKernelTunables=yes", "ProtectKernelModules=yes",
              "CapabilityBoundingSet=CAP_NET_ADMIN", "RestrictAddressFamilies=AF_NETLINK AF_UNIX")

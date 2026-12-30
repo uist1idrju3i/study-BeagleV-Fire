@@ -26,6 +26,8 @@
 #define RING_SIZE 4096
 #define BIN_NS INT64_C(10000)
 #define BIN_COUNT 100
+#define RT_CPU 3
+#define PREFAULT_BYTES (128 * 1024)
 
 static const unsigned int offsets[] = {0, 1};
 
@@ -46,6 +48,9 @@ struct demo {
     struct gpiod_line_request *request;
     pthread_t supervisor;
     atomic_int_fast64_t deadline;
+    atomic_int_fast64_t max_latency;
+    atomic_uint_fast64_t consecutive_misses;
+    atomic_uint_fast64_t max_consecutive_misses;
     atomic_bool completed_cycle;
     atomic_bool finished;
     int error;
@@ -212,13 +217,48 @@ static void record(struct demo *d, struct sample sample)
     d->histogram[bin < BIN_COUNT ? bin : BIN_COUNT]++;
 }
 
+static int prepare_worker(const char **failed_at)
+{
+    cpu_set_t mask;
+    CPU_ZERO(&mask);
+    CPU_SET(RT_CPU, &mask);
+    *failed_at = "pin worker to CPU3";
+    int error = pthread_setaffinity_np(pthread_self(), sizeof(mask), &mask);
+    if (error)
+        return error;
+
+    *failed_at = "get stack page size";
+    long page_size = sysconf(_SC_PAGESIZE);
+    if (page_size <= 0)
+        return EINVAL;
+    volatile unsigned char stack[PREFAULT_BYTES];
+    for (size_t i = 0; i < sizeof(stack); i += (size_t)page_size)
+        stack[i] = 0;
+    stack[sizeof(stack) - 1] = 0;
+
+    const struct sched_param sched = {.sched_priority = 80};
+    *failed_at = "set worker SCHED_FIFO priority";
+    return pthread_setschedparam(pthread_self(), SCHED_FIFO, &sched);
+}
+
 static void *run_leds(void *arg)
 {
     struct demo *d = arg;
     enum gpiod_line_value led0 = GPIOD_LINE_VALUE_INACTIVE;
     bool latched = false;
-    int64_t deadline = atomic_load_explicit(&d->deadline, memory_order_relaxed);
+    int64_t max_latency = 0;
+    uint64_t consecutive = 0, max_consecutive = 0;
     pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
+    d->error = prepare_worker(&d->failed_at);
+    if (d->error)
+        goto done;
+    int64_t start = now_ns();
+    if (start < 0) {
+        d->failed_at = "clock_gettime";
+        d->error = errno;
+        goto done;
+    }
+    int64_t deadline = start + d->opt.period_ns;
 
     for (uint64_t i = 0; !d->opt.iterations || i < d->opt.iterations; i++) {
         struct timespec when = ns_to_time(deadline);
@@ -267,6 +307,16 @@ static void *run_leds(void *arg)
 
         int64_t missed = (finished - deadline) / d->opt.period_ns;
         record(d, (struct sample){deadline, late, finished - started, missed});
+        consecutive = missed ? consecutive + (uint64_t)missed : 0;
+        if (consecutive > max_consecutive) {
+            max_consecutive = consecutive;
+            atomic_store_explicit(&d->max_consecutive_misses, max_consecutive, memory_order_relaxed);
+        }
+        if (late > max_latency) {
+            max_latency = late;
+            atomic_store_explicit(&d->max_latency, max_latency, memory_order_relaxed);
+        }
+        atomic_store_explicit(&d->consecutive_misses, consecutive, memory_order_relaxed);
         deadline += (missed + 1) * d->opt.period_ns;
         atomic_store_explicit(&d->deadline, deadline, memory_order_relaxed);
         if (!i) {
@@ -275,6 +325,7 @@ static void *run_leds(void *arg)
         }
     }
 
+done:
     atomic_store_explicit(&d->finished, true, memory_order_release);
     pthread_kill(d->supervisor, SIGUSR1);
     return NULL;
@@ -283,17 +334,26 @@ static void *run_leds(void *arg)
 static int start_worker(pthread_t *thread, struct demo *d)
 {
     pthread_attr_t attr;
-    struct sched_param sched = {.sched_priority = 80};
     int error = pthread_attr_init(&attr);
     if (error)
         return error;
-    if (!(error = pthread_attr_setstacksize(&attr, 256 * 1024)) &&
-        !(error = pthread_attr_setschedpolicy(&attr, SCHED_FIFO)) &&
-        !(error = pthread_attr_setschedparam(&attr, &sched)) &&
-        !(error = pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED)))
+    if (!(error = pthread_attr_setstacksize(&attr, 256 * 1024)))
         error = pthread_create(thread, &attr, run_leds, d);
     pthread_attr_destroy(&attr);
     return error;
+}
+
+static int notify_status(const struct demo *d)
+{
+    char status[160];
+    snprintf(status, sizeof(status),
+             "STATUS=RT LED: max_latency_ns=%" PRIdFAST64 " consecutive_misses=%" PRIuFAST64
+             " max_consecutive_misses=%" PRIuFAST64,
+             atomic_load_explicit(&d->max_latency, memory_order_relaxed),
+             atomic_load_explicit(&d->consecutive_misses, memory_order_relaxed),
+             atomic_load_explicit(&d->max_consecutive_misses, memory_order_relaxed));
+    int result = sd_notify(0, status);
+    return result < 0 ? -result : 0;
 }
 
 static int supervise(const sigset_t *signals, const struct demo *d)
@@ -329,7 +389,10 @@ static int supervise(const sigset_t *signals, const struct demo *d)
         // Don't feed the watchdog once the worker stops advancing its deadlines.
         if (now - atomic_load_explicit(&d->deadline, memory_order_relaxed) <= interval &&
             !atomic_load_explicit(&d->finished, memory_order_acquire)) {
-            int result = sd_notify(0, "WATCHDOG=1");
+            int result = notify_status(d);
+            if (result)
+                return result;
+            result = sd_notify(0, "WATCHDOG=1");
             if (result < 0)
                 return -result;
         }
@@ -453,15 +516,9 @@ int main(int argc, char **argv)
         goto off;
     }
     d->supervisor = pthread_self();
-    int64_t start = now_ns();
-    if (start < 0) {
-        report("clock_gettime", errno);
-        goto off;
-    }
-    atomic_store_explicit(&d->deadline, start + d->opt.period_ns, memory_order_relaxed);
     error = start_worker(&worker, d);
     if (error) {
-        report("start SCHED_FIFO worker", error);
+        report("start worker", error);
         goto off;
     }
 
@@ -470,6 +527,8 @@ int main(int argc, char **argv)
     if (!atomic_load_explicit(&d->finished, memory_order_acquire))
         pthread_cancel(worker);
     pthread_join(worker, NULL);
+    if (!supervisor_error && atomic_load_explicit(&d->completed_cycle, memory_order_relaxed))
+        supervisor_error = notify_status(d);
     status = supervisor_error ? report("supervise worker", supervisor_error) : EXIT_SUCCESS;
     if (d->error)
         status = report(d->failed_at, d->error);
