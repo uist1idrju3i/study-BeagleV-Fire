@@ -58,7 +58,7 @@ rauc install /data/updates/beaglev-rt-bundle.raucb
 
 ## クラッシュログ
 
-カーネルのパニック時はウォームリブートを要求します。通常の再起動方式は変更していません。デバイスツリーは上位 DDR の `0x1050000000` から 1 MiB を ramoops 用に予約します。パニック・oops の記録、カーネルコンソール、`/dev/pmsg0` 経由のメッセージを保存する領域です。
+カーネルのパニック時はウォームリブートを要求します。通常の再起動方式は変更していません。デバイスツリーは上位 DDR の `0x1050000000` から 2 MiB を ramoops 用に予約します。パニック・oops のレコード2個、カーネルコンソール、`/dev/pmsg0` に各 512 KiB を割り当てます。ECC を127バイトにすると各領域のデータ部は約257 KiBです。以前のレイアウトで残ったログは、更新前に `/data/pstore` へ回収してください。
 
 次の起動で `systemd-pstore.service` が `/sys/fs/pstore` の記録を `/data/pstore` に保存します。保存結果は管理者権限で `ls -l /data/pstore` と `journalctl -u systemd-pstore.service` を実行して確認できます。電源断や DDR の内容を消去するリセットでは記録が失われます。ウォッチドッグによるリセット後の保持も保証しません。
 

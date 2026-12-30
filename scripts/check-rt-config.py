@@ -310,9 +310,9 @@ def check_ramoops(product):
     dt = (KERNEL / patch).read_text().split('+\t\tramoops@1050000000 {\n', 1)
     require(len(dt) == 2, "ramoops: missing board memory reservation")
     node = {line[1:].strip() for line in dt[1].split('+\t\t};', 1)[0].splitlines()}
-    require({'compatible = "ramoops";', 'reg = <0x10 0x50000000 0x0 0x100000>;',
-             'no-map;', 'record-size = <0x40000>;', 'console-size = <0x40000>;',
-             'pmsg-size = <0x40000>;', 'ecc-size = <16>;'} <= node,
+    require({'compatible = "ramoops";', 'reg = <0x10 0x50000000 0x0 0x200000>;',
+             'no-map;', 'record-size = <0x80000>;', 'console-size = <0x80000>;',
+             'pmsg-size = <0x80000>;', 'ecc-size = <127>;'} <= node,
             "ramoops: unexpected memory or record layout")
     require(any(line.strip().startswith('PACKAGECONFIG:append:pn-systemd = "')
                 and "pstore" in line.split('"')[1].split() for line in product.read_text().splitlines()),
