@@ -2,6 +2,8 @@
 Description=BeagleV-Fire real-time LED demo
 BindsTo=dev-bv_rt_led_gpio.device
 After=dev-bv_rt_led_gpio.device
+StartLimitIntervalSec=60s
+StartLimitBurst=3
 
 [Service]
 Type=notify
@@ -18,6 +20,8 @@ MemorySwapMax=0
 User=beaglev-rt-led
 Group=beaglev-rt-led
 WatchdogSec=5s
+Restart=on-failure
+RestartSec=5s
 RuntimeDirectory=beaglev-rt-led
 RuntimeDirectoryMode=0750
 RuntimeDirectoryPreserve=yes

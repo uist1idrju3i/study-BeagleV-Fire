@@ -13,12 +13,14 @@ MemoryMax=16M
 TasksMax=16
 CapabilityBoundingSet=
 NoNewPrivileges=yes
+PrivateIPC=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
+RestrictRealtime=yes
 
 [Install]
 WantedBy=multi-user.target
