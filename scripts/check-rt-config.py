@@ -68,7 +68,8 @@ def check_cpu_and_kernel():
         require(read_ini(RT / name)["Slice"]["AllowedCPUs"] == cpus, f"{name}: wrong CPU set")
     contains(RT / "rt.slice", "CPUWeight=10000", "IOWeight=10000", "MemorySwapMax=0")
     contains(RT / "system-bvmaintenance.slice", "AllowedCPUs=0-1", "CPUWeight=1", "IOWeight=1")
-    contains(LED / "beaglev-rt-led.service", "Slice=rt.slice", "CPUAffinity=0-2",
+    led = LED / "beaglev-rt-led.service"
+    contains(led, "Slice=rt.slice", "CPUAffinity=0-2",
              "CPUWeight=10000", "IOWeight=10000", "Nice=-20", "IOSchedulingClass=realtime",
              "IOSchedulingPriority=0", "OOMScoreAdjust=-1000", "MemorySwapMax=0",
              "User=beaglev-rt-led", "Group=beaglev-rt-led", "DevicePolicy=closed",
@@ -78,6 +79,13 @@ def check_cpu_and_kernel():
              "CapabilityBoundingSet=CAP_SYS_NICE CAP_IPC_LOCK",
              "AmbientCapabilities=CAP_SYS_NICE CAP_IPC_LOCK",
              "NoNewPrivileges=yes", "ProtectKernelTunables=yes", "RestrictAddressFamilies=AF_UNIX")
+    for path in (led, NETWORK / "irqbalance.service"):
+        daemon = read_ini(path)
+        require(daemon["Unit"]["StartLimitIntervalSec"] == "60s"
+                and daemon["Unit"].getint("StartLimitBurst") == 3
+                and daemon["Service"]["Restart"] == "on-failure"
+                and daemon["Service"]["RestartSec"] == "5s",
+                f"{path.name}: retry failures without an unlimited restart loop")
     gpio = (LED / "70-bv-rt-led-gpio.rules").read_text()
     require(all(term in gpio for term in ('KERNELS=="20122000.gpio"', 'GROUP="beaglev-rt-led"',
                                           'MODE="0660"', 'SYMLINK+="bv_rt_led_gpio"')),
@@ -217,6 +225,7 @@ def check_network():
              "CPUWeight=1", "CPUSchedulingPolicy=batch", "Nice=19", "IOSchedulingPriority=7",
              "IOSchedulingClass=best-effort", "IOWeight=1", "MemoryHigh=16M", "MemoryMax=32M",
              "TasksMax=16", "ProtectSystem=strict", "RuntimeDirectory=beaglev-network-drops",
+             "PrivateIPC=yes", "RestrictRealtime=yes",
              "Requires=bv-network-drops-policy.service", "AppArmorProfile=bv-network-drops")
     contains(NETWORK / "bv-network-drops-policy.service", "Requires=apparmor.service",
              "After=apparmor.service", "RemainAfterExit=yes",
