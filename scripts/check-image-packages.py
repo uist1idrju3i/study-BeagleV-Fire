@@ -11,7 +11,8 @@ from bv_image_packages import compare_manifests, compare_packages
 
 IMAGES = {"dev": "beaglev-rt-image-dev", "release": "beaglev-rt-image"}
 RECIPES = {
-    "apparmor", "beaglev-ab-boot", "beaglev-network", "beaglev-rt-config", "beaglev-rt-led", "beaglev-rt-storage",
+    "apparmor", "audit", "beaglev-ab-boot", "beaglev-network", "beaglev-rt-apparmor",
+    "beaglev-rt-config", "beaglev-rt-led", "beaglev-rt-storage",
     "beaglev-verity-initramfs", "btrfs-tools-native", "cryptsetup-native",
     "kexec-tools", "linux-mchp", "linux-yocto-fitimage", "mmc-utils", "nftables", "openssh",
     "openssl-native", "rauc", "rauc-conf", "rt-tests", "systemd", "tmux",

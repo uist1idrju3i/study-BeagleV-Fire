@@ -78,7 +78,7 @@ jobs:
       - name: Run ShellCheck
         run: |
           "$HOME/.cache/ci-tools/shellcheck-v0.12.0/shellcheck" scripts/kas-container scripts/test-rt-led.sh scripts/bv-emmc-provision \
-            scripts/test-network-syntax.sh scripts/check-product-build.sh \
+            scripts/test-network-syntax.sh scripts/test-apparmor-profiles.sh scripts/check-product-build.sh scripts/build-host-rauc.sh \
             scripts/test-rauc-bundle.sh scripts/test-verity-fec.sh \
             meta-beaglev-rt/recipes-core/network/files/bv-ethernet-irq \
             meta-beaglev-rt/recipes-core/network/files/bv-network-drops \
@@ -106,14 +106,18 @@ jobs:
       - name: Install host syntax and link test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cryptsetup-bin libsystemd-dev nftables openssh-server pkg-config rauc squashfs-tools
+          sudo apt-get install -y apparmor build-essential cryptsetup-bin libglib2.0-dev libjson-glib-dev libssl-dev libsystemd-dev meson nftables ninja-build openssh-server pkg-config squashfs-tools
 
       - name: Check firewall and SSH syntax
         run: scripts/test-network-syntax.sh
 
+      - name: Check AppArmor profiles
+        run: sh scripts/test-apparmor-profiles.sh
+
       - name: Verify RAUC bundle signatures and dm-verity FEC
         run: |
-          scripts/test-rauc-bundle.sh
+          sh scripts/build-host-rauc.sh "$RUNNER_TEMP/bv-host-rauc"
+          BV_REQUIRE_MLDSA_TEST=1 RAUC="$RUNNER_TEMP/bv-host-rauc" scripts/test-rauc-bundle.sh
           scripts/test-verity-fec.sh
 
       - name: Cache libgpiod source archive

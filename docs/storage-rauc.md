@@ -28,7 +28,7 @@ RAUC_KEY_FILE = "/run/bv-signing/signer.key.pem"
 
 リリース用は `kas/beaglev-fire-rt-release.yml` と `beaglev-rt-image` を指定します。更新互換名は開発用が `beaglev-fire-rt-dev`、リリース用が `beaglev-fire-rt` です。署名鍵と root CA は開発用と同じものを使えます。
 
-Space Grade Linux 版は `kas/beaglev-fire-rt-sgl.yml` と `beaglev-rt-image-sgl` を指定します。更新互換名は `beaglev-fire-rt-sgl` です。署名鍵と root CA は開発用・リリース用と同じものを使えます。基盤のコンパイル保護と SPDX 出力に加え、カーネル監査と `auditd` を有効にします。宇宙用途の認証や適合性を保証するものではありません。
+Space Grade Linux 版は `kas/beaglev-fire-rt-sgl.yml` と `beaglev-rt-image-sgl` を指定します。更新互換名は `beaglev-fire-rt-sgl` です。署名鍵と root CA は開発用・リリース用と同じものを使えます。`auditd` や `tmux` などの診断・保守ツールは RT 3 構成で共通です。SGL は基盤のコンパイル保護、SPDX 出力、カーネル監査の設定を維持します。宇宙用途の認証や適合性を保証するものではありません。
 
 更新互換名は構成ごとに異なるため、誤った構成へのバンドル適用は RAUC が拒否します。ただし、root CA と署名鍵を共用する以上、互換名は鍵漏洩に対する境界ではありません。製品用途では構成ごとに root CA と署名鍵を分けてください。
 
@@ -53,6 +53,8 @@ rauc install /data/updates/beaglev-rt-bundle.raucb
 オンライン配布には有効な TLS 証明書と HTTP Range リクエストに対応する HTTPS サーバーが必要です。オンラインとオフラインのどちらも、RAUC は署名を検証して非稼働スロットの FIT・ルートファイルシステム・ハッシュツリーを更新します。dm-verity の FEC（24 roots）は SquashFS とハッシュ領域を対象とし、訂正用のデータは SquashFS の直後に格納します。パーティション構成は変わりませんが、SquashFS と訂正用のデータの合計が 2 GiB のスロットに収まる必要があります。更新後に再起動し、`rauc status` で起動スロットを確認します。
 
 起動時は `bv-rauc-mark-good.service` が検証済み rootfs、`/data`、主要サービスを確認してからスロットを確定します。失敗時は `journalctl -u bv-rauc-mark-good.service` で失敗した検査を確認できます。`/data` の保守間隔は Btrfs scrub が月次、TRIM が週次です。
+
+scrub と TRIM は CPU 0–1 上のアイドル優先度で動きます。継続的な負荷やメモリ逼迫では完了が遅れる、または中断されることがあるため、保守結果を journal で確認してください。起動診断と pstore 回収は従来の起動順を保ち、アイドル待ちや OOM 優先停止の対象にはしません。RAUC のオンライン更新と Ethernet IRQ の設定は変更しません。
 
 ### クラッシュダンプ
 

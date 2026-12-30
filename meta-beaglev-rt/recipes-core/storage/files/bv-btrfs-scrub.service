@@ -4,13 +4,16 @@ RequiresMountsFor=/data
 ConditionPathIsMountPoint=/data
 
 [Service]
+Slice=system-bvmaintenance.slice
 Type=oneshot
 ExecStart=@BINDIR@/btrfs scrub start -B /data
-CPUWeight=20
-CPUSchedulingPolicy=batch
+CPUAffinity=0 1
+CPUWeight=1
+CPUSchedulingPolicy=idle
 IOSchedulingClass=idle
-IOWeight=20
+IOWeight=1
 Nice=19
+OOMScoreAdjust=1000
 MemoryHigh=32M
 MemoryMax=64M
 TasksMax=16
@@ -20,5 +23,7 @@ ProtectSystem=strict
 ProtectHome=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
 StateDirectory=btrfs
 ReadWritePaths=/data

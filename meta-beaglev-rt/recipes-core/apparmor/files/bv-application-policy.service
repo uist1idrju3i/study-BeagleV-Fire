@@ -1,0 +1,13 @@
+[Unit]
+Description=Load BeagleV-Fire RT application AppArmor profiles
+Requires=apparmor.service
+After=apparmor.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=@BASE_SBINDIR@/apparmor_parser --replace --skip-cache @DATADIR@/beaglev-apparmor/bv-applications.apparmor
+ExecReload=@BASE_SBINDIR@/apparmor_parser --replace --skip-cache @DATADIR@/beaglev-apparmor/bv-applications.apparmor
+ProtectSystem=strict
+ReadOnlyPaths=/sys
+ReadWritePaths=/sys/kernel/security

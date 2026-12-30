@@ -40,8 +40,11 @@ def check():
     image = (LAYER / f"recipes-core/images/{TARGET}.bb").read_text().splitlines()
     require_lines(image, "require beaglev-rt-image.bb",
                   "inherit_defer ${@'sgl-image-common' if d.getVar('DISTRO') == 'sgl' else ''}",
-                  'COMPATIBLE_MACHINE:sgl = "^beaglev-fire$"', 'IMAGE_INSTALL:append = " auditd"',
-                  'IMAGE_INSTALL:remove = "tmux"')
+                  'COMPATIBLE_MACHINE:sgl = "^beaglev-fire$"')
+    if any(line.startswith("IMAGE_INSTALL:remove") for line in image):
+        raise ValueError("SGL must preserve the common RT tools")
+    common_image = (LAYER / "recipes-core/images/beaglev-rt-image.bb").read_text().splitlines()
+    require_lines(common_image, "    auditd \\", "    tmux \\")
     removed = next((line.split('"')[1].split() for line in image
                     if re.fullmatch(r'IMAGE_FEATURES:remove = "[^"]+"', line)), [])
     if not {"debug-tweaks", "allow-empty-password", "allow-root-login", "empty-root-password",

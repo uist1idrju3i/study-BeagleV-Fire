@@ -66,7 +66,11 @@ def check_cpu_and_kernel():
 
     for name, cpus in (("20-housekeeping.conf", "0-2"), ("rt.slice", "0-3")):
         require(read_ini(RT / name)["Slice"]["AllowedCPUs"] == cpus, f"{name}: wrong CPU set")
+    contains(RT / "rt.slice", "CPUWeight=10000", "IOWeight=10000", "MemorySwapMax=0")
+    contains(RT / "system-bvmaintenance.slice", "AllowedCPUs=0-1", "CPUWeight=1", "IOWeight=1")
     contains(LED / "beaglev-rt-led.service", "Slice=rt.slice", "CPUAffinity=0-2",
+             "CPUWeight=10000", "IOWeight=10000", "Nice=-20", "IOSchedulingClass=realtime",
+             "IOSchedulingPriority=0", "OOMScoreAdjust=-1000", "MemorySwapMax=0",
              "User=beaglev-rt-led", "Group=beaglev-rt-led", "DevicePolicy=closed",
              "DeviceAllow=/dev/bv_rt_led_gpio rw", "BindsTo=dev-bv_rt_led_gpio.device",
              "After=dev-bv_rt_led_gpio.device",
@@ -209,8 +213,9 @@ def check_network():
             and drops["Service"]["RuntimeDirectoryPreserve"] == "yes",
             "network drops: sample after normal boot and preserve the previous counters")
     contains(NETWORK / "bv-network-drops.service",
-             "CPUWeight=20", "CPUSchedulingPolicy=batch", "Nice=19",
-             "IOSchedulingClass=idle", "IOWeight=20", "MemoryHigh=16M", "MemoryMax=32M",
+             "Slice=system-bvmaintenance.slice", "CPUAffinity=0 1",
+             "CPUWeight=1", "CPUSchedulingPolicy=batch", "Nice=19", "IOSchedulingPriority=7",
+             "IOSchedulingClass=best-effort", "IOWeight=1", "MemoryHigh=16M", "MemoryMax=32M",
              "TasksMax=16", "ProtectSystem=strict", "RuntimeDirectory=beaglev-network-drops",
              "Requires=bv-network-drops-policy.service", "AppArmorProfile=bv-network-drops")
     contains(NETWORK / "bv-network-drops-policy.service", "Requires=apparmor.service",

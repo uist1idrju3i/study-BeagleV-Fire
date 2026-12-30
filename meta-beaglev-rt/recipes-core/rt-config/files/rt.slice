@@ -1,2 +1,5 @@
 [Slice]
 AllowedCPUs=0-3
+CPUWeight=10000
+IOWeight=10000
+MemorySwapMax=0

@@ -4,14 +4,17 @@ Requires=bv-network-drops-policy.service
 After=systemd-networkd.service multi-user.target bv-network-drops-policy.service
 
 [Service]
+Slice=system-bvmaintenance.slice
 Type=oneshot
 ExecStart=@LIBEXECDIR@/bv-network-drops /sys /proc/net/snmp /proc/net/snmp6 ${RUNTIME_DIRECTORY}/counters
 DynamicUser=yes
-CPUWeight=20
+CPUAffinity=0 1
+CPUWeight=1
 CPUSchedulingPolicy=batch
 Nice=19
-IOSchedulingClass=idle
-IOWeight=20
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+IOWeight=1
 MemoryAccounting=yes
 MemoryHigh=16M
 MemoryMax=32M
