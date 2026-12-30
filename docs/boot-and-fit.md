@@ -2,6 +2,10 @@
 
 HSS は eNVM の初期ファームウェアです。eMMC の `bv-hss` にある payload が次段の U-Boot を渡し、U-Boot が FIT と initramfs を読みます。[起動と DDR の図](diagrams/04-boot-chain-memory-map.drawio.svg)と[区画と更新の図](diagrams/05-storage-ab-rauc-layout.drawio.svg)も参照してください。
 
+## U-Boot のコンパイラ設定
+
+RT 製品の `u-boot-mchp_%.bbappend` は `EXTRA_OEMAKE:append:beaglev-fire` で、U-Boot の Kbuild に `KCFLAGS` を一つの make 引数として渡します。適用する 6 オプションと CFR などを見送った理由は、[カーネルと U-Boot のコンパイラ設定](build-options.md#カーネルと-u-boot-のコンパイラ設定)にまとめています。この設定は起動引数や FIT の圧縮・検査方式を変えません。
+
 ## スロット選択
 
 [起動スクリプト](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/storage/files/bv-ab-boot.cmd)は未設定の場合に `BOOT_ORDER` を `A B`、`BOOT_A_LEFT` と `BOOT_B_LEFT` をそれぞれ `3` にします。スロットの試行には残数の減算と `saveenv` での保存が必要です。保存できなければ起動を打ち切ります。

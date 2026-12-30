@@ -85,13 +85,38 @@ RT 製品はこの SDK レシピを継承しません。独自のパッケージ
 | `KERNEL_EXTRA_ARGS:append:beaglev-fire` | `KCFLAGS=-mtune=sifive-5-series` をカーネルにも適用する。 |
 | `EXTRA_OEMAKE:append:beaglev-fire` | `KBUILD_RELATIVE_SRCTREE=1` で相対ソースパスを使う。 |
 
-**CFR（制御フローの冗長検査）はユーザー空間向けの設定で、製品カーネルには適用していません。** RT 共通の `TARGET_CFLAGS` と `TARGET_CXXFLAGS` が対象の RISC-V C/C++ レシピに `-fharden-control-flow-redundancy` を加えます。glibc は例外で、両方のフラグ一覧から CFR を外します。
+CFR（制御フローの冗長検査）は、対象の RISC-V ユーザー空間の C/C++ レシピに適用する機能です。RT 共通の `TARGET_CFLAGS` と `TARGET_CXXFLAGS` が `-fharden-control-flow-redundancy` を加えます。ただし glibc では両方のフラグ一覧から CFR を外し、カーネルと U-Boot にも適用しません。
 
 カーネルの Yocto クラスはカーネル本体とモジュールのコンパイル前に `CFLAGS`、`CPPFLAGS`、`CXXFLAGS`、`LDFLAGS` を環境から外します。製品レシピが Kbuild に渡す追加の `KCFLAGS` は `-mtune=sifive-5-series` だけです。カーネル側の保護は [Kconfig の設定](kernel-configuration.md)で確認できます。たとえば `CONFIG_STACKPROTECTOR_STRONG` と `CONFIG_FORTIFY_SOURCE` は有効ですが、CFR とは別の機能です。
 
 `linux-mchp_%.bbappend` の `FILESEXTRAPATHS:prepend` の探索先はカーネルディレクトリとストレージ設定です。`SRC_URI:append:beaglev-fire` で製品カーネルの設定断片とパッチを登録します。`SRC_URI:append:beaglev-fire:sgl` は SGL の監査断片、`DEPENDS:append:beaglev-fire` は圧縮用の `lz4-native` の追加指定です。
 
 HSS payload のホスト側ジェネレーターは `DEPENDS:append` で `openssl-native` を指定し、`CLEANBROKEN = "1"` で上流の clean を呼ばないようにします。
+
+### カーネルと U-Boot のコンパイラ設定
+
+この表の製品設定は dev、release、SGL に適用します。標準 SDK は RT 製品レイヤーを読み込まないため、このレイヤーの設定は追加されません。
+
+| GCC オプション | Linux カーネル | U-Boot |
+|---|---|---|
+| `-mtune=sifive-5-series` | 既存の `KCFLAGS` を維持。 | `KCFLAGS` に追加。 |
+| `-ftrivial-auto-var-init=zero` | `CONFIG_INIT_STACK_ALL_ZERO=y` で明示。検証に使った GCC では標準 SDK の既定値でも有効。 | `KCFLAGS` に追加。 |
+| `-fzero-call-used-regs=used-gpr` | `CONFIG_ZERO_CALL_USED_REGS=y` で有効化。 | `KCFLAGS` に追加。 |
+| `-fstrict-flex-arrays=3` | Kbuild がコンパイラの対応を検査して追加するため、重ねて指定しない。 | `KCFLAGS` に追加。 |
+| `-fharden-compares`、`-fharden-conditional-branches` | vDSO のビルドは通過。カーネル全体と RT 遅延が未検証のため指定しない。 | `KCFLAGS` に追加。 |
+| `-fharden-control-flow-redundancy` | RISC-V vDSO から `__hardcfr_check` への参照が生じ、動的再配置の検査に失敗したため指定しない。 | 専用の libgcc 代替を使う構成のため、GCC の検査関数への依存を追加しない。 |
+| `-fstrub=relaxed` | 全関数のスタックを消去する指定ではないため見送り。 | 同左。 |
+| `-fstack-clash-protection` | Kbuild は `randomize_kstack_offset` で到達不能なスタックプローブが生成されるため `-fno-stack-clash-protection` を指定する。この設定を維持。 | 初期スタックや再配置への影響が未検証のため見送り。 |
+
+### CFR を追加する場合の難しさ
+
+| 対象 | 難しさと確認範囲 |
+|---|---|
+| ユーザー空間 | 対応する GCC とランタイムを使う既存レシピでは導入済み。対象を広げる際はレシピごとにリンクと動作を確かめる。glibc は対象外のまま。 |
+| Linux カーネル | 高い。検証した RISC-V vDSO は一律指定でビルドできなかった。対象を分けた設計、検査関数の扱い、カーネル全体の起動と RT 遅延の検証が必要。 |
+| U-Boot | 高い。専用の libgcc 代替を使う構成で検査関数をどう扱うか決め、起動初期、再配置、A/B 起動を実機で検証する必要がある。CFR を付けた U-Boot のビルド成否は未確認。 |
+| HSS・組み込み OpenSBI | 高い。Yocto の製品カーネルや U-Boot とは別のビルド。初期スタック、リンク、eNVM の容量、更新・復旧を検証する必要があり、適用可否は未確認。 |
+| ホスト用ツール | 対応するホスト GCC とランタイムでビルドできるツールなら比較的低い。対象ごとにリンクと生成物を検証する。FPGA の HDL 合成や生成済みの payload は GCC の適用対象外。 |
 
 ## systemd のビルド機能
 

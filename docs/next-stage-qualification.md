@@ -11,18 +11,7 @@
 
 ### カーネルと U-Boot のコンパイラ設定
 
-次の設定は RT 製品の dev、release、SGL に適用する。標準 SDK のレイヤー構成は変えない。
-
-| GCC オプション | Linux カーネル | U-Boot |
-|---|---|---|
-| `-mtune=sifive-5-series` | 既存の `KCFLAGS` を維持。 | `KCFLAGS` に追加。 |
-| `-ftrivial-auto-var-init=zero` | `CONFIG_INIT_STACK_ALL_ZERO=y` で明示。対応する GCC では上流既定も有効。 | `KCFLAGS` に追加。 |
-| `-fzero-call-used-regs=used-gpr` | `CONFIG_ZERO_CALL_USED_REGS=y` で有効にする。 | `KCFLAGS` に追加。 |
-| `-fstrict-flex-arrays=3` | Kbuild がコンパイラの対応を検査して追加するため、重ねて指定しない。 | `KCFLAGS` に追加。 |
-| `-fharden-compares`、`-fharden-conditional-branches` | vDSO のビルドは通るが、カーネル全体と RT 遅延を検証するまでは指定しない。 | `KCFLAGS` に追加。 |
-| `-fharden-control-flow-redundancy`（CFR） | RISC-V vDSO に `__hardcfr_check` への参照が生じ、動的再配置の検査でビルドが失敗するため指定しない。 | 専用の libgcc 代替を使うため、GCC の検査関数への依存を増やさない。 |
-| `-fstrub=relaxed` | 対象を選ばない一律のスタック消去ではないため指定しない。 | 同左。 |
-| `-fstack-clash-protection` | Kbuild がスタック位置のランダム化で不要なプローブを生成しないよう明示的に無効にする。その方針を維持。 | 初期スタックと再配置時のプローブを検証するまでは指定しない。 |
+適用するオプションと見送った理由は[ビルド構成とコンパイラ設定](build-options.md#カーネルと-u-boot-のコンパイラ設定)を参照する。
 
 実機では HSS から U-Boot に制御が移ること、A/B 環境の読書きと切戻し、同じ負荷でのカーネルの起動時間と RT 遅延を確認する。クロスビルドの成功を実機の合格とはみなさない。
 
@@ -39,7 +28,7 @@
 - AppArmor拒否はカーネルの既存監査経路で検証する。DNSSEC、DoT、NTSの検証はオフラインでも緩めない。ネットワークを切って冷起動し、再接続後にIPv4とIPv6それぞれで名前解決と時刻同期が復帰するか確認する。RTC時刻が大きくずれたときは、失敗の観測と管理復旧の手順を先に確認する。
 - journalとcoredumpの既存上限を維持する。QEMUの強制終了でゲストのファイルシステム／アプリの耐性を調べるが、物理電源断時のeMMCキャッシュ、ramoops、書き込み寿命の代用にはしない。
 
-## D. 合格ゲートと証跡
+## D. 合格条件と記録
 
 1. **ホスト**: Python／シェル試験、静的監査、systemd構文、ロック照合、dev／releaseのBitBake解析を実行する。カーネルイメージのビルド・起動とは区別する。
 2. **QEMU**: `qemu-system-riscv64 -machine help` で利用可能なモデルを記録する。BeagleV-Fireに対応するモデルがなければ、`virt` 用の別カーネル／DTBを使う試験を共通ユーザー空間の代替試験と明記する。製品のDTBやeMMCイメージがそのまま起動するとは仮定しない。4 vCPU・2 GiBで、サービスの初回起動、意図的な異常終了、再試行上限と手動復帰、オフライン／再接続、負荷下のcgroupを確認する。終了試験は使い捨てのディスクコピーで行う。各試験はイメージのビルドID・QEMUモデル・コンソールログ・サービス状態を保存する。既存の `scripts/check-qemu-boot-log.py` は証跡の検査用で、プローブの代わりにはならない。
