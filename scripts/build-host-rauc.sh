@@ -17,6 +17,6 @@ tar -xJf "$archive" -C "$work"
 source=$work/rauc-$version
 patch --batch --forward -d "$source" -p1 \
     < "$root/meta-beaglev-rt/recipes-core/rauc/files/0001-signature-use-sha512-for-mldsa.patch"
-meson setup "$work/build" "$source" -Dnetwork=false -Dstreaming=false -Dpkcs11_engine=false -Dtests=false
+meson setup "$work/build" "$source" -Dservice=false -Dnetwork=false -Dstreaming=false -Dpkcs11_engine=false -Dtests=false
 meson compile -C "$work/build" rauc:executable
 install -D -m 0755 "$work/build/rauc" "$dest"
