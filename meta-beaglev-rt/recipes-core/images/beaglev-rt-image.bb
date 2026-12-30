@@ -18,6 +18,8 @@ IMAGE_INSTALL += " \
     beaglev-rt-apparmor \
     beaglev-rt-config \
     beaglev-rt-led \
+    beaglev-rt-led-comparison \
+    beaglev-rt-led-rust \
     beaglev-rt-storage \
     rauc \
     rauc-conf \

@@ -1,0 +1,15 @@
+
+profile @VARIANT@ {
+  #include <abstractions/base>
+
+  @BINDIR@/@VARIANT@ rix,
+  capability sys_nice,
+  capability ipc_lock,
+  /dev/bv_rt_led_gpio rw,
+  /dev/gpiochip[0-9]* rw,
+  owner /run/@VARIANT@/ rw,
+  owner /run/@VARIANT@/{samples,histogram}.csv rw,
+  owner /run/@VARIANT@/.{samples,histogram}.?????? rw,
+  /run/systemd/notify w,
+@WASM_RULE@
+}

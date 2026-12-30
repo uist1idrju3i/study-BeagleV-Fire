@@ -59,7 +59,11 @@ int __wrap_fsync(int fd)
 int __wrap_clock_nanosleep(clockid_t clock, int flags, const struct timespec *deadline, struct timespec *remain)
 {
     assert(clock == CLOCK_MONOTONIC && flags == TIMER_ABSTIME && !remain);
+#ifdef BV_COMPARE_LINE
+    assert(!pinned && realtime);
+#else
     assert(pinned && realtime);
+#endif
     if (getenv("BV_LED_REAL_TIME"))
         return __real_clock_nanosleep(clock, flags, deadline, remain);
 
@@ -87,6 +91,9 @@ int __wrap_mlockall(int flags)
 
 int __wrap_pthread_setaffinity_np(pthread_t thread, size_t size, const cpu_set_t *mask)
 {
+#ifdef BV_COMPARE_LINE
+    assert(!"comparison worker must not set CPU affinity");
+#endif
     assert(pthread_equal(thread, pthread_self()) && size == sizeof(*mask));
     assert(CPU_COUNT(mask) == 1 && CPU_ISSET(3, mask));
     if (getenv("BV_LED_FAIL_AFFINITY"))
@@ -97,7 +104,12 @@ int __wrap_pthread_setaffinity_np(pthread_t thread, size_t size, const cpu_set_t
 
 int __wrap_pthread_setschedparam(pthread_t thread, int policy, const struct sched_param *param)
 {
-    assert(pthread_equal(thread, pthread_self()) && pinned && page_size_checked);
+#ifdef BV_COMPARE_LINE
+    assert(!pinned);
+#else
+    assert(pinned);
+#endif
+    assert(pthread_equal(thread, pthread_self()) && page_size_checked);
     assert(policy == SCHED_FIFO && param->sched_priority == 80);
     if (getenv("BV_LED_FAIL_SCHED"))
         return EPERM;
@@ -107,7 +119,11 @@ int __wrap_pthread_setschedparam(pthread_t thread, int policy, const struct sche
 
 long __wrap_sysconf(int name)
 {
+#ifdef BV_COMPARE_LINE
+    assert(name == _SC_PAGESIZE && !pinned && !realtime);
+#else
     assert(name == _SC_PAGESIZE && pinned && !realtime);
+#endif
     page_size_checked = true;
     return getenv("BV_LED_FAIL_PAGE_SIZE") ? -1 : __real_sysconf(name);
 }
@@ -145,10 +161,15 @@ int gpiod_chip_get_line_offset_from_name(struct gpiod_chip *chip, const char *na
 {
     if (!chip->leds)
         return -1;
+#ifdef BV_COMPARE_LINE
+    if (!strcmp(name, "P8_PIN5_USER_LED_2"))
+        return getenv("BV_LED_WRONG_OFFSET") ? 3 : 2;
+#else
     if (!strcmp(name, "P8_PIN3_USER_LED_0"))
         return 0;
     if (!strcmp(name, "P8_PIN4_USER_LED_1"))
         return getenv("BV_LED_WRONG_OFFSET") ? 2 : 1;
+#endif
     return -1;
 }
 
@@ -168,7 +189,12 @@ void gpiod_line_config_free(struct gpiod_line_config *c) { assert(c == &config);
 int gpiod_line_config_add_line_settings(struct gpiod_line_config *c, const unsigned int *offsets,
                                         size_t count, struct gpiod_line_settings *s)
 {
-    assert(c == &config && s->output && count == 2 && offsets[0] == 0 && offsets[1] == 1);
+    assert(c == &config && s->output);
+#ifdef BV_COMPARE_LINE
+    assert(count == 1 && offsets[0] == 2);
+#else
+    assert(count == 2 && offsets[0] == 0 && offsets[1] == 1);
+#endif
     c->configured = true;
     return 0;
 }
@@ -178,7 +204,12 @@ void gpiod_request_config_free(struct gpiod_request_config *c) { assert(c == &re
 
 void gpiod_request_config_set_consumer(struct gpiod_request_config *c, const char *consumer)
 {
-    assert(c == &request_config && !strcmp(consumer, "beaglev-rt-led"));
+    assert(c == &request_config);
+#ifdef BV_COMPARE_LINE
+    assert(!strcmp(consumer, "beaglev-rt-led-unpinned-c"));
+#else
+    assert(!strcmp(consumer, "beaglev-rt-led"));
+#endif
     c->consumer = true;
 }
 
@@ -193,13 +224,22 @@ struct gpiod_line_request *gpiod_chip_request_lines(struct gpiod_chip *chip, str
 int gpiod_line_request_set_values(struct gpiod_line_request *r, const enum gpiod_line_value *values)
 {
     assert(r->requested && !tick);
+#ifdef BV_COMPARE_LINE
+    fprintf(stderr, "LED offset 2: %d\n", values[0]);
+#else
     fprintf(stderr, "LED %d %d\n", values[0], values[1]);
+#endif
     return 0;
 }
 
 int gpiod_line_request_set_value(struct gpiod_line_request *r, unsigned int offset, enum gpiod_line_value value)
 {
-    assert(r->requested && offset < 2);
+    assert(r->requested);
+#ifdef BV_COMPARE_LINE
+    assert(offset == 2);
+#else
+    assert(offset < 2);
+#endif
     if (getenv("BV_LED_FAIL_GPIO")) {
         errno = EIO;
         return -1;
@@ -210,13 +250,17 @@ int gpiod_line_request_set_value(struct gpiod_line_request *r, unsigned int offs
         errno = EIO;
         return -1;
     }
-    r->values[offset] = value;
     if (tick)
         tick += 4000;
+#ifdef BV_COMPARE_LINE
+    fprintf(stderr, "LED offset 2: %d\n", value);
+#else
+    r->values[offset] = value;
     if (!offset)
         fprintf(stderr, "LED %d %d\n", r->values[0], r->values[1]);
     else
         fprintf(stderr, "LATCH %d\n", value);
+#endif
     return 0;
 }
 

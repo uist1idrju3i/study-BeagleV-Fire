@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include <errno.h>
 #include <getopt.h>
 #include <glob.h>
@@ -21,6 +23,10 @@
 #include <time.h>
 #include <unistd.h>
 
+#ifdef BV_WAMR
+#include "rt-led-wamr.h"
+#endif
+
 #define NS_PER_MS INT64_C(1000000)
 #define NS_PER_SECOND INT64_C(1000000000)
 #define RING_SIZE 4096
@@ -29,7 +35,11 @@
 #define RT_CPU 3
 #define PREFAULT_BYTES (128 * 1024)
 
+#ifdef BV_COMPARE_LINE
+static const unsigned int offsets[] = {BV_COMPARE_LINE};
+#else
 static const unsigned int offsets[] = {0, 1};
+#endif
 
 struct options {
     int64_t period_ns;
@@ -37,6 +47,9 @@ struct options {
     uint64_t iterations;
     const char *csv_dir;
     const char *chip;
+#ifdef BV_COMPARE_LINE
+    bool simulate;
+#endif
 };
 
 struct sample {
@@ -65,7 +78,11 @@ static struct demo demo;
 static void usage(FILE *out, const char *name)
 {
     fprintf(out, "Usage: %s [--period-ms MS] [--threshold-ns NS] [--iterations N]"
-                 " [--csv-dir DIR] [--chip PATH]\n", name);
+                 " [--csv-dir DIR] [--chip PATH]"
+#ifdef BV_COMPARE_LINE
+                 " [--simulate]"
+#endif
+                 "\n", name);
 }
 
 static bool number(const char *text, uint64_t max, uint64_t *value)
@@ -90,9 +107,17 @@ static int parse_options(int argc, char **argv, struct options *opt)
         {"csv-dir", required_argument, NULL, 'd'},
         {"chip", required_argument, NULL, 'c'},
         {"help", no_argument, NULL, 'h'},
+#ifdef BV_COMPARE_LINE
+        {"simulate", no_argument, NULL, 's'},
+#endif
         {NULL, 0, NULL, 0},
     };
+#ifdef BV_COMPARE_LINE
+    *opt = (struct options){.period_ns = 100 * NS_PER_MS, .threshold_ns = 100000,
+                            .csv_dir = "/run/" BV_VARIANT};
+#else
     *opt = (struct options){100 * NS_PER_MS, 100000, 0, "/run/beaglev-rt-led", NULL};
+#endif
     int c;
     uint64_t n;
     while ((c = getopt_long(argc, argv, "", options, NULL)) != -1) {
@@ -123,10 +148,19 @@ static int parse_options(int argc, char **argv, struct options *opt)
         case 'h':
             usage(stdout, argv[0]);
             return 1;
+#ifdef BV_COMPARE_LINE
+        case 's':
+            opt->simulate = true;
+            break;
+#endif
         default:
             return -1;
         }
     }
+#ifdef BV_COMPARE_LINE
+    if (opt->simulate && !opt->iterations)
+        return -1;
+#endif
     return optind == argc ? 0 : -1;
 }
 
@@ -135,8 +169,12 @@ static struct gpiod_chip *open_led_chip(const char *path)
     struct gpiod_chip *chip = gpiod_chip_open(path);
     if (!chip)
         return NULL;
+#ifdef BV_COMPARE_LINE
+    if (gpiod_chip_get_line_offset_from_name(chip, BV_LINE_NAME) == (int)offsets[0])
+#else
     if (gpiod_chip_get_line_offset_from_name(chip, "P8_PIN3_USER_LED_0") == (int)offsets[0] &&
         gpiod_chip_get_line_offset_from_name(chip, "P8_PIN4_USER_LED_1") == (int)offsets[1])
+#endif
         return chip;
     gpiod_chip_close(chip);
     errno = ENODEV;
@@ -178,8 +216,12 @@ static struct gpiod_line_request *request_leds(const char *path)
 
     if (settings && lines && config) {
         if (!gpiod_line_settings_set_direction(settings, GPIOD_LINE_DIRECTION_OUTPUT) &&
-            !gpiod_line_config_add_line_settings(lines, offsets, 2, settings)) {
+            !gpiod_line_config_add_line_settings(lines, offsets, sizeof(offsets) / sizeof(offsets[0]), settings)) {
+#ifdef BV_COMPARE_LINE
+            gpiod_request_config_set_consumer(config, BV_VARIANT);
+#else
             gpiod_request_config_set_consumer(config, "beaglev-rt-led");
+#endif
             request = gpiod_chip_request_lines(chip, config, lines);
         }
         error = errno;
@@ -207,18 +249,18 @@ static struct timespec ns_to_time(int64_t ns)
     return (struct timespec){ns / NS_PER_SECOND, ns % NS_PER_SECOND};
 }
 
-static void record(struct demo *d, struct sample sample)
+static void record(struct demo *d, struct sample sample, size_t bin)
 {
     d->samples[d->head] = sample;
     d->head = (d->head + 1) % RING_SIZE;
     if (d->count < RING_SIZE)
         d->count++;
-    int64_t bin = sample.late_ns / BIN_NS;
-    d->histogram[bin < BIN_COUNT ? bin : BIN_COUNT]++;
+    d->histogram[bin]++;
 }
 
 static int prepare_worker(const char **failed_at)
 {
+#ifndef BV_COMPARE_LINE
     cpu_set_t mask;
     CPU_ZERO(&mask);
     CPU_SET(RT_CPU, &mask);
@@ -226,6 +268,7 @@ static int prepare_worker(const char **failed_at)
     int error = pthread_setaffinity_np(pthread_self(), sizeof(mask), &mask);
     if (error)
         return error;
+#endif
 
     *failed_at = "get stack page size";
     long page_size = sysconf(_SC_PAGESIZE);
@@ -245,11 +288,16 @@ static void *run_leds(void *arg)
 {
     struct demo *d = arg;
     enum gpiod_line_value led0 = GPIOD_LINE_VALUE_INACTIVE;
+#ifndef BV_COMPARE_LINE
     bool latched = false;
+#endif
     int64_t max_latency = 0;
     uint64_t consecutive = 0, max_consecutive = 0;
     pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
-    d->error = prepare_worker(&d->failed_at);
+#ifdef BV_COMPARE_LINE
+    if (!d->opt.simulate)
+#endif
+        d->error = prepare_worker(&d->failed_at);
     if (d->error)
         goto done;
     int64_t start = now_ns();
@@ -283,8 +331,19 @@ static void *run_leds(void *arg)
             break;
         }
         int64_t late = started > deadline ? started - deadline : 0;
+#ifdef BV_WAMR
+        int next = bv_wamr_flip(led0 == GPIOD_LINE_VALUE_ACTIVE);
+        if (next < 0) {
+            d->failed_at = "WAMR flip";
+            d->error = EIO;
+            break;
+        }
+        led0 = next ? GPIOD_LINE_VALUE_ACTIVE : GPIOD_LINE_VALUE_INACTIVE;
+#else
         led0 = led0 == GPIOD_LINE_VALUE_ACTIVE ?
                GPIOD_LINE_VALUE_INACTIVE : GPIOD_LINE_VALUE_ACTIVE;
+#endif
+#ifndef BV_COMPARE_LINE
         if (!latched && late > d->opt.threshold_ns) {
             if (gpiod_line_request_set_value(d->request, offsets[1], GPIOD_LINE_VALUE_ACTIVE)) {
                 d->failed_at = "latch LED1";
@@ -293,7 +352,8 @@ static void *run_leds(void *arg)
             }
             latched = true;
         }
-        if (gpiod_line_request_set_value(d->request, offsets[0], led0)) {
+#endif
+        if (d->request && gpiod_line_request_set_value(d->request, offsets[0], led0)) {
             d->failed_at = "toggle LED0";
             d->error = errno;
             break;
@@ -305,8 +365,21 @@ static void *run_leds(void *arg)
             break;
         }
 
+#ifdef BV_WAMR
+        int64_t result = bv_wamr_finish(late, finished - deadline, d->opt.period_ns);
+        if (result < 0 || (result & 127) > BIN_COUNT) {
+            d->failed_at = "WAMR finish";
+            d->error = EIO;
+            break;
+        }
+        int64_t missed = result >> 7;
+        size_t bin = (size_t)(result & 127);
+#else
         int64_t missed = (finished - deadline) / d->opt.period_ns;
-        record(d, (struct sample){deadline, late, finished - started, missed});
+        int64_t raw_bin = late / BIN_NS;
+        size_t bin = (size_t)(raw_bin < BIN_COUNT ? raw_bin : BIN_COUNT);
+#endif
+        record(d, (struct sample){deadline, late, finished - started, missed}, bin);
         consecutive = missed ? consecutive + (uint64_t)missed : 0;
         if (consecutive > max_consecutive) {
             max_consecutive = consecutive;
@@ -331,6 +404,25 @@ done:
     return NULL;
 }
 
+#ifdef BV_WAMR
+static void *run_wamr_leds(void *arg)
+{
+    struct demo *d = arg;
+    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
+    if (bv_wamr_enter()) {
+        d->failed_at = "initialize WAMR worker";
+        d->error = EIO;
+        atomic_store_explicit(&d->finished, true, memory_order_release);
+        pthread_kill(d->supervisor, SIGUSR1);
+        return NULL;
+    }
+    pthread_cleanup_push(bv_wamr_leave, NULL);
+    run_leds(d);
+    pthread_cleanup_pop(1);
+    return NULL;
+}
+#endif
+
 static int start_worker(pthread_t *thread, struct demo *d)
 {
     pthread_attr_t attr;
@@ -338,7 +430,13 @@ static int start_worker(pthread_t *thread, struct demo *d)
     if (error)
         return error;
     if (!(error = pthread_attr_setstacksize(&attr, 256 * 1024)))
-        error = pthread_create(thread, &attr, run_leds, d);
+        error = pthread_create(thread, &attr,
+#ifdef BV_WAMR
+                               run_wamr_leds,
+#else
+                               run_leds,
+#endif
+                               d);
     pthread_attr_destroy(&attr);
     return error;
 }
@@ -504,14 +602,25 @@ int main(int argc, char **argv)
     if (!S_ISDIR(dir.st_mode))
         return report(d->opt.csv_dir, ENOTDIR);
 
-    d->request = request_leds(d->opt.chip);
-    if (!d->request)
-        return report(d->opt.chip ? d->opt.chip : "find and request GPIO LED lines", errno);
+#ifdef BV_COMPARE_LINE
+    if (!d->opt.simulate)
+#endif
+    {
+        d->request = request_leds(d->opt.chip);
+        if (!d->request)
+            return report(d->opt.chip ? d->opt.chip : "find and request GPIO LED lines", errno);
+    }
 
     pthread_t worker;
     int status = EXIT_FAILURE;
     bool started = false;
-    if (mlockall(MCL_CURRENT | MCL_FUTURE)) {
+#ifdef BV_WAMR
+    if (bv_wamr_open(BV_WASM_FILE)) {
+        report("initialize WAMR", EIO);
+        goto off;
+    }
+#endif
+    if (d->request && mlockall(MCL_CURRENT | MCL_FUTURE)) {
         report("mlockall", errno);
         goto off;
     }
@@ -534,11 +643,16 @@ int main(int argc, char **argv)
         status = report(d->failed_at, d->error);
 
 off:;
-    const enum gpiod_line_value inactive[] = {GPIOD_LINE_VALUE_INACTIVE, GPIOD_LINE_VALUE_INACTIVE};
-    if (gpiod_line_request_set_values(d->request, inactive))
-        status = report("turn off LEDs", errno);
-    gpiod_line_request_release(d->request);
-    munlockall();
+    if (d->request) {
+        const enum gpiod_line_value inactive[sizeof(offsets) / sizeof(offsets[0])] = {GPIOD_LINE_VALUE_INACTIVE};
+        if (gpiod_line_request_set_values(d->request, inactive))
+            status = report("turn off LEDs", errno);
+        gpiod_line_request_release(d->request);
+        munlockall();
+    }
+#ifdef BV_WAMR
+    bv_wamr_close();
+#endif
     if (started) {
         error = write_csv(d);
         if (error)

@@ -395,6 +395,12 @@ GPIO の準備後に RT デモを開始する。サービス用 watchdog はシ�
 | `Service` | `DeviceAllow` | `/dev/bv_rt_led_gpio rw` | 方針から例外として許すデバイスと操作。 |
 | `Install` | `WantedBy` | `multi-user.target` | 有効化時に依存を追加するターゲット。 |
 
+## RT LED 比較サービス
+
+`rt-led-comparison-units.inc` は既存の LED unit から比較用の 4 unit を生成します。実行ファイルと実行時ディレクトリは unit ごとに異なります。GPIO の準備待ち、読み書き制限、watchdog、5 秒後の再起動と 60 秒間に 3 回の起動制限は既存版と同じです。
+
+各サービスは、`CPUAffinity=0-2` と cgroup の `AllowedCPUs=0-2` で CPU 0–2 に制限します。既定の起動先は `multi-user.target` です。AppArmor は unit ごとに別のプロファイルを適用し、Wasm 版にだけ共有モジュールの読み取りを許可します。Wasmi と WAMR はインタープリターを使うので、`MemoryDenyWriteExecute=yes` は維持します。
+
 ## 10-bv-fstrim-data.conf
 
 実際にマウントした /data だけを低い優先度で trim する。 [設定ファイル](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/storage/files/10-bv-fstrim-data.conf)

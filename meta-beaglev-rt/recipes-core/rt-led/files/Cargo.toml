@@ -1,0 +1,32 @@
+[package]
+name = "beaglev-rt-led-rust"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.94"
+
+[features]
+wasmi = ["dep:wasmi"]
+
+[[bin]]
+name = "beaglev-rt-led-rust"
+path = "rt-led-rust.rs"
+
+[dependencies]
+libc = "0.2"
+wasmi = { version = "=1.0.9", default-features = false, features = ["std"], optional = true }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+debug-assertions = false
+overflow-checks = true
+incremental = false
+
+[lints.clippy]
+dbg_macro = "deny"
+redundant_clone = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
