@@ -161,6 +161,8 @@ HSS payload のホスト側ジェネレーターは `DEPENDS:append` で `openss
 | `beaglev-rt-apparmor` | アプリケーションプロファイル |
 | `beaglev-rt-config` | sysctl・watchdog・CPU 配置 |
 | `beaglev-rt-led` | RT 動作の LED デモ |
+| `beaglev-rt-led-comparison` | CPU 0–2 で動く C 版と WAMR 版 |
+| `beaglev-rt-led-rust` | CPU 0–2 で動く Rust 版と Wasmi 版 |
 | `beaglev-rt-storage` | 共有領域と起動・保守 |
 | `rauc` | 更新クライアント |
 | `rauc-conf` | 更新互換性とスロット設定 |
@@ -212,3 +214,129 @@ SDK と製品に共通の FIT レシピ修正では `KERNEL_PACKAGE_NAME` が未
 | `hss-payload-generator-native.bbappend` | HSS payload のホスト側ジェネレーターに OpenSSL を追加し、clean タスクの動作を調整する。 |
 | `meta-beaglev-buildfix/recipes-kernel/linux/linux-yocto-fitimage.bbappend` | SDK と共通の FIT の ABI バージョン取得修正。 |
 | `beaglev-rt-led.bb` | C11 を指定する `-std=c11`、最適化の `-O2`、警告の `-Wall` と `-Wextra`、警告をエラーにする `-Werror`、スレッド用の `-pthread` を使う。リンク時に libgpiod と libsystemd を pkg-config で解決する。 |
+
+RT LED の比較パッケージは dev、release、sgl に共通です。標準 SDK には追加しません。Rust の依存は Cargo.lock と取得時のチェックサムで固定します。WAMR はインタープリターのみをビルドします。
+
+| 比較サービスの入力 | 役割 |
+|---|---|
+| [C と WAMR のレシピ](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/beaglev-rt-led-comparison.bb)、[CMake](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/files/CMakeLists.txt) | C ホストと WAMR ホストをビルドする。 |
+| [WAMR の実装](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/files/rt-led-wamr.c)、[ヘッダー](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/files/rt-led-wamr.h) | Wasm の読み込みと呼び出しを担当する。 |
+| [Rust と Wasmi のレシピ](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/beaglev-rt-led-rust.bb)、[Rust ホスト](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/files/rt-led-rust.rs) | ネイティブ Rust 版と Wasmi 版をビルドする。 |
+| [Cargo.toml](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/files/Cargo.toml)、[Cargo.lock](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/files/Cargo.lock)、[依存の取得情報](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/beaglev-rt-led-rust-crates.inc) | ビルド設定と依存の版、チェックサムを固定する。 |
+| [Wasm レシピ](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/beaglev-rt-led-wasm.bb)、[周期処理の Rust 実装](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/files/rt-led-cycle.rs) | 両ランタイムが読み込む共有モジュールを作る。 |
+| [systemd ユニット生成](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/rt-led-comparison-units.inc)、[AppArmor テンプレート](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/apparmor/files/bv-rt-led-comparison.apparmor) | 比較サービスごとの起動設定とアクセス制限を定義する。 |
+
+`beaglev-rt-led-wasm` は Wasmi と WAMR が使う同じモジュールを作成します。Linux の x86-64 または AArch64 ホスト用 Rust コンパイラと、Wasm 用のライブラリを同じ版に固定します。ビルド手順は取得済みのアーカイブを使い、外部への接続は不要です。
+
+### Rust と Wasm のビルド方針
+
+製品で使う Rust 1.94.1 は固定済みの Yocto レイヤーに依存します。版を決めるのは `openembedded-core/meta/recipes-devtools/rust/rust_1.94.1.bb` です。`Cargo.toml` の `rust-version = "1.94"` はこのコンパイラに合わせた最小対応版です。
+
+共有 Wasm 用の公式コンパイラとターゲットライブラリは別途取得します。`BV_WASM_RUST = "1.94.1"` は Yocto の Rust と同じ版です。Yocto レイヤーを更新したときは両設定の互換性を再確認します。言語エディションはネイティブと Wasm の両方で Rust 2024 です。
+
+#### Cargo のパッケージとリリースプロファイル
+
+| 設定 | 目的と注意点 |
+|---|---|
+| `edition = "2024"` | Rust 2024 の言語規則を選ぶ。コンパイラの版は固定しない。 |
+| `rust-version = "1.94"` | Cargo に最小対応版を示す。製品で使う正確な版は 1.94.1。 |
+| `wasmi` | Cargo の機能指定で Wasmi ホストを作る。指定しない場合はネイティブ計算を使う。 |
+| `opt-level = 3` | 実行速度を優先する。バイナリやビルド時間は増えることがある。 |
+| `lto = "fat"` | クレートをまたいで最適化する。リンク時の負荷が増える。 |
+| `codegen-units = 1` | コード生成を一単位にまとめる。最適化の範囲が広がるが並列性は下がる。 |
+| `panic = "abort"` | パニック時に巻き戻さず終了する。通常のエラーは `Result` で報告する。 |
+| `strip = true` | シンボルとデバッグ情報を除く。エラーメッセージは残るが、詳しい事後解析にはシンボル付きのビルドが必要。 |
+| `debug-assertions = false` | デバッグ専用の表明を省く。通常の入力検査は残す。 |
+| `overflow-checks = true` | リリースでも整数のオーバーフロー検査を有効にする。周期処理では検査付き演算で異常を報告する。 |
+| `incremental = false` | リリースで増分コンパイルを使わない。 |
+
+#### ネイティブ Rust・Wasmi ホストのコンパイラとビルド環境
+
+| 設定 | 目的と注意点 |
+|---|---|
+| `-C relocation-model=pic` | 位置独立コードを生成する。PIE としてリンクし、ロード先の固定を避ける。 |
+| `-C relro-level=full` | Rust 側で Full RELRO を選ぶ。再配置後に対象領域を読み取り専用にする。 |
+| `-C link-arg=-Wl,-z,relro,-z,now` | リンカーにも RELRO と即時束縛を明示する。動的シンボルを起動時に解決する。 |
+| `-C link-arg=-Wl,-z,noexecstack` | ELF のスタックを非実行にする。 |
+| `-C link-arg=-Wl,--as-needed` | 参照しない共有ライブラリを動的依存に含めない。呼び出す GPIO と systemd の API は残る。 |
+| `-C link-arg=-Wl,--gc-sections` | 未参照のコードやデータのセクションを除く。 |
+| `-C force-frame-pointers=yes` | フレームポインタを残し、スタックの追跡を助ける。除去済みのシンボルは復元しない。 |
+| `-C symbol-mangling-version=v0` | Rust シンボルのエンコードに v0 を使う。除去済みの名前は復元しない。 |
+| `--remap-path-prefix=${S}=.` | ソースディレクトリの絶対パスを相対表記にする。他のパスの設定は変えない。 |
+| `-C target-cpu=sifive-u54` | RISC-V 版を搭載 CPU 向けに生成する。Yocto の ABI を使い、独自の ISA 拡張を追加しない。 |
+| `--frozen` | Cargo の `--locked` と `--offline` を兼ねる。依存の更新や通信を禁止する。 |
+| `CARGO_NET_OFFLINE=true` | 環境変数でも Cargo の通信を禁止する。依存は BitBake が先に取得する。 |
+| `CARGO_INCREMENTAL=0` | 環境変数でも増分コンパイルを無効にする。 |
+| `CARGO_BUILD_JOBS=1` | Cargo のジョブ数を 1 にする。BitBake 全体の並列実行には影響しない。 |
+| `CARGO_ENCODED_RUSTFLAGS` | 解除する。外部フラグがレシピの `RUSTFLAGS` に優先するのを防ぐ。 |
+| `RUSTC_WRAPPER` | 解除する。外部ラッパーを介さず、Yocto が選んだコンパイラを使う。 |
+| `RUSTC_WORKSPACE_WRAPPER` | 解除する。ワークスペース用の外部ラッパーも使わない。 |
+
+#### Rust と Clippy の静的検査
+
+以下の違反はエラーになります。共有 Wasm は Cargo を経由しませんが、周期処理はネイティブ実装の一部としても検査します。
+
+| 設定 | 目的と注意点 |
+|---|---|
+| `unsafe_op_in_unsafe_fn` | `unsafe fn` の中でも危険な操作を明示的な `unsafe` ブロックに隔離する。 |
+| `dbg_macro` | 調査用の `dbg!` が残るのを防ぐ。運用時のエラー出力には影響しない。 |
+| `redundant_clone` | 不要な複製を検出し、無駄な処理を防ぐ。 |
+| `unwrap_used` | 失敗や欠損でパニックする `unwrap()` を禁止する。 |
+| `expect_used` | メッセージ付きでもパニックする `expect()` を禁止する。 |
+| `panic` | 明示的な `panic!` を禁止する。すべてのパニックがなくなることは保証しない。 |
+| `indexing_slicing` | 範囲外でパニックし得る添字やスライスを検出する。 |
+| `arithmetic_side_effects` | オーバーフローなどを起こし得る演算を検出する。周期計算には検査付き演算を使う。 |
+| `cast_possible_truncation` | 値を切り詰め得る型変換を検出する。 |
+| `cast_sign_loss` | 符号を失い得る型変換を検出する。 |
+
+#### 共有 Wasm の Rust コンパイラ
+
+| 設定 | 目的と注意点 |
+|---|---|
+| `--sysroot` | 固定版のターゲットライブラリを置いたディレクトリを指定する。 |
+| `--target wasm32v1-none` | WebAssembly Core 1.0 の `no_std` 向け出力を選ぶ。WASI や拡張命令に依存しない。 |
+| `--edition=2024` | Cargo を経由せず Rust 2024 の言語規則を適用する。 |
+| `--crate-type=cdylib` | ホストから公開関数を呼べる Wasm モジュールを生成する。 |
+| `-C opt-level=3` | 実行速度を優先して最適化する。 |
+| `-C lto=fat` | リンク時に利用可能なコードをまとめて最適化する。 |
+| `-C codegen-units=1` | コード生成を一単位にまとめる。 |
+| `-C panic=abort` | パニックハンドラーは巻き戻さずトラップする。検査で扱える不正入力はエラー値を返す。 |
+| `-C strip=symbols` | デバッグ情報と内部シンボルを除く。呼び出しに必要な公開名は残す。 |
+| `-C overflow-checks=yes` | 整数のオーバーフロー検査を有効にする。 |
+| `-C debug-assertions=no` | デバッグ専用の表明を無効にする。通常の入力検査は残す。 |
+| `--remap-path-prefix=${S}=.` | ソースディレクトリの絶対パスを相対表記にする。 |
+| `-C link-arg=--gc-sections` | リンカーで未参照のセクションを除く。 |
+| `-C link-arg=--strip-all` | リンカーでもシンボルとデバッグ情報を除く。公開名とトラップは残るが、内部関数の名前やソース行は製品ファイルから復元できない。 |
+| `-C linker=…/rust-lld` | 固定版コンパイラに同梱されたリンカーを使う。ホストのシステムリンカーには依存しない。 |
+| `-o` | 中間の `rt-led-cycle.raw.wasm` を出力する。中間ファイルは製品に収録しない。 |
+
+#### Binaryen による共有 Wasm の後処理
+
+Linux の x86-64 と AArch64 用の Binaryen 133 はアーカイブごとに SHA-256 を固定します。トラップが発生しないという仮定は使いません。
+
+| 設定 | 目的と注意点 |
+|---|---|
+| `--mvp-features` | WebAssembly Core 1.0 の機能に限定して処理する。拡張命令は追加しない。 |
+| `-O4` | 強い最適化を適用する。サイズの削減は入力に依存する。 |
+| `--converge` | 収束するまで最適化を繰り返す。ビルド時間が増える場合がある。 |
+| `--strip-debug` | 残っているデバッグ情報を除く。公開関数やトラップは除かない。 |
+| `--strip-producers` | 生成ツールのメタデータを除く。使用ツールの版はレシピで確認する。 |
+| `--strip-target-features` | ターゲット機能のメタデータを除く。命令自体を変換する設定ではない。 |
+| `-o` | 最適化済みの `rt-led-cycle.wasm` を出力する。製品にはこのファイルだけを収録する。 |
+
+C の fortify、スタックカナリア、スタック衝突対策、分岐の二重化、レジスタの消去には、同等の安定版 Rust オプションがありません。`-Z stack-protector` などの nightly オプションや、内部 LLVM オプションでの代用は行いません。初期化と参照の検査は Rust の規則に従い、FFI は別途検査します。
+
+#### Wasm ターゲットの比較
+
+| Rust ターゲット | この比較での判断 |
+|---|---|
+| `wasm32v1-none` | 採用。WebAssembly Core 1.0 に限定する `no_std` 用ターゲット。ホストの API を取り込まず、同じモジュールを二つの処理系で直接呼び出せる。 |
+| `wasm32-unknown-unknown` | 次点。WASI なしでも動くが、既定では bulk memory、参照型、複数値などを許す。`core` も対象の既定の機能でビルド済み。 |
+| `wasm32-wasip1` | WASI Preview 1 用のコアモジュール。時刻や GPIO をホスト側で扱うため、WASI は不要。 |
+| `wasm32-wasip1-threads` | Preview 1 に共有メモリとスレッドを加える。単一タスクには不要。 |
+| `wasm32-wasip2`・`wasm32-wasip3` | WASI のコンポーネント向け。コアモジュールの関数を直接呼ぶ構成とは異なる。 |
+| `wasm32-unknown-emscripten` | Emscripten のツールチェーンと実行環境を前提とする。今回のホストに不要。 |
+| `wasm32-wali-linux-musl` | Linux のシステム呼び出しを使う実行環境向け。今回のモジュールには不要。 |
+| `wasm64-unknown-unknown` | 64 ビットのメモリアドレスを扱う。このモジュールには不要。 |
+
+Rust 1.94.1 の公式配布には、`wasm32v1-none` 用の `core` があります。レシピはこの配布物を固定して取得するため、Yocto のターゲット追加や nightly によるライブラリの再ビルドは不要です。二つの処理系では同じモジュールを読み込みます。実機での速度差は測定していません。

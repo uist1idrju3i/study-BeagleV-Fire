@@ -15,3 +15,18 @@ for profile in \
     done
     printf 'AppArmor: %s parsed for both libexec layouts\n' "${profile##*/}"
 done
+
+for variant in c rust wasmi wamr; do
+    wasm_rule=
+    case "$variant" in
+        wasmi|wamr) wasm_rule="  /usr/share/beaglev-rt-led/rt-led-cycle.wasm r," ;;
+    esac
+    {
+        printf '%s\n' '#include <tunables/global>'
+        sed -e "s|@VARIANT@|beaglev-rt-led-unpinned-$variant|g" \
+            -e 's|@BINDIR@|/usr/bin|g' -e "s|@WASM_RULE@|$wasm_rule|g" \
+            "$root/meta-beaglev-rt/recipes-core/apparmor/files/bv-rt-led-comparison.apparmor"
+    } > "$work/profile"
+    apparmor_parser -Q -K "$work/profile"
+done
+printf '%s\n' 'AppArmor: all four RT LED comparison profiles parsed'

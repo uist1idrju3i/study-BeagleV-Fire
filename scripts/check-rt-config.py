@@ -33,6 +33,29 @@ def read_ini(path):
     return config
 
 
+def check_led_comparisons():
+    recipes = LED.parent
+    variants = ("c", "rust", "wasmi", "wamr")
+    names = [f"beaglev-rt-led-unpinned-{v}" for v in variants]
+    contains(recipes / "rt-led-comparison-units.inc", 'SYSTEMD_AUTO_ENABLE = "enable"',
+             'RDEPENDS:${PN} += "beaglev-rt-led"',
+             "-e '/^CPUAffinity=/a AllowedCPUs=0-2' \\")
+    for recipe, selected in (("beaglev-rt-led-comparison", (0, 3)),
+                             ("beaglev-rt-led-rust", (1, 2))):
+        contains(recipes / f"{recipe}.bb", "require rt-led-comparison-units.inc",
+                 'RDEPENDS:${PN} += "beaglev-rt-led-wasm"',
+                 'SYSTEMD_SERVICE:${PN} = "' + " ".join(names[i] + ".service" for i in selected) + '"')
+        contains(LAYER / "recipes-core/images/beaglev-rt-image.bb", recipe + " \\")
+    contains(LED / "CMakeLists.txt", "comparison(c 2 P8_PIN5_USER_LED_2)",
+             "comparison(wamr 5 P8_PIN8_USER_LED_5)", "set(WAMR_BUILD_AOT 0)",
+             "set(WAMR_BUILD_JIT 0)", "set(WAMR_BUILD_FAST_JIT 0)")
+    contains(LED / "rt-led-rust.rs",
+             'const LINE: (u32, &std::ffi::CStr) = (3, c"P8_PIN6_USER_LED_3");',
+             'const LINE: (u32, &std::ffi::CStr) = (4, c"P8_PIN7_USER_LED_4");')
+    contains(LAYER / "recipes-core/apparmor/beaglev-rt-apparmor.bb",
+             'comparisons="' + " ".join(names) + '"')
+
+
 def check_cpu_and_kernel():
     contains(
         KERNEL / "bv-rt.cfg",
@@ -79,7 +102,8 @@ def check_cpu_and_kernel():
              "ExecStart=@BINDIR@/beaglev-rt-led --chip /dev/bv_rt_led_gpio",
              "CapabilityBoundingSet=CAP_SYS_NICE CAP_IPC_LOCK",
              "AmbientCapabilities=CAP_SYS_NICE CAP_IPC_LOCK",
-             "NoNewPrivileges=yes", "ProtectKernelTunables=yes", "RestrictAddressFamilies=AF_UNIX")
+             "NoNewPrivileges=yes", "ProtectKernelTunables=yes", "RestrictAddressFamilies=AF_UNIX",
+             "MemoryDenyWriteExecute=yes", "WantedBy=multi-user.target")
     for path in (led, NETWORK / "irqbalance.service", NETWORK / "10-bv-ssh-hostkeys.conf",
                  NETWORK / "20-bv-unbound.conf", NETWORK / "20-bv-no-chroot.conf",
                  RAUC / "10-bv-data.conf"):
@@ -93,6 +117,7 @@ def check_cpu_and_kernel():
     require(all(term in gpio for term in ('KERNELS=="20122000.gpio"', 'GROUP="beaglev-rt-led"',
                                           'MODE="0660"', 'SYMLINK+="bv_rt_led_gpio"')),
             "RT LED: GPIO group and alias must apply only to the LED controller")
+    check_led_comparisons()
     contains(RT / "10-bv-watchdog.conf", "WatchdogDevice=/dev/watchdog0",
              "RuntimeWatchdogSec=15s", "RebootWatchdogSec=25s",
              *(f"Default{resource}Accounting=yes" for resource in ("CPU", "IO", "Memory", "Tasks")))

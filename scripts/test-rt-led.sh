@@ -208,3 +208,40 @@ for signo in (signal.SIGINT, signal.SIGTERM):
     assert samples
 print("RT LED: watchdog, SIGTERM/SIGINT cleanup, and published CSV passed")
 PY
+
+build_simulator -DBV_COMPARE_LINE=2 '-DBV_LINE_NAME="P8_PIN5_USER_LED_2"' \
+    '-DBV_VARIANT="beaglev-rt-led-unpinned-c"'
+python3 - "$work" <<'PY'
+import csv
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+work = Path(sys.argv[1])
+binary = work / "simulated-led"
+output = work / "unpinned"
+command = [binary, "--chip", "/dev/gpiochip9", "--csv-dir", output, "--iterations", "3"]
+
+def launch(**env):
+    return subprocess.run(command, env={**os.environ, **env}, capture_output=True, text=True, timeout=4)
+
+result = launch(BV_LED_FAIL_AFFINITY="1")
+assert result.returncode == 0, result.stderr
+assert result.stderr.splitlines().count("LED offset 2: 1") == 2, result.stderr
+assert result.stderr.splitlines().count("LED offset 2: 0") == 2, result.stderr
+with (output / "samples.csv").open() as file:
+    rows = list(csv.DictReader(file))
+assert len(rows) == 3
+assert all(int(b["deadline_ns"]) - int(a["deadline_ns"]) == 100_000_000 for a, b in zip(rows, rows[1:]))
+with (output / "histogram.csv").open() as file:
+    assert sum(int(row["count"]) for row in csv.DictReader(file)) == 3
+
+result = launch(BV_LED_FAIL_GPIO="1")
+assert result.returncode == 1 and "toggle LED0" in result.stderr and "READY=1" not in result.stderr
+with (output / "samples.csv").open() as file:
+    assert not list(csv.DictReader(file))
+result = launch(BV_LED_WRONG_OFFSET="1")
+assert result.returncode == 1 and "LED offset" not in result.stderr
+print("RT LED comparison: only offset 2, no CPU3 pin, 100 ms CSV, and GPIO failures passed")
+PY
