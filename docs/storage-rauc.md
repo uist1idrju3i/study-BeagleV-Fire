@@ -99,18 +99,24 @@ dm-verity は信頼済みのルートハッシュに対してルートファイ�
 
 ![eMMC の区画と RAUC 更新](diagrams/05-storage-ab-rauc-layout.drawio.svg)
 
-| 番号 | GPT パーティション名 | 容量 | 内容 |
-|---|---|---:|---|
-| 1 | `bv-boot` | 64 MiB | FAT の `/boot`。起動スクリプトを含む。 |
-| 2 | `bv-hss` | 8 MiB | HSS が読む `payload.bin`。 |
-| 3 | `bv-env` | 4 MiB | 80 MiB 地点から U-Boot の主・副環境を保持する。 |
-| 4 | `bv-boot-a` | 64 MiB | A の FIT。 |
-| 5 | `bv-root-a` | 2048 MiB | A の SquashFS と FEC データ。 |
-| 6 | `bv-verity-a` | 64 MiB | A の dm-verity ハッシュツリー。 |
-| 7 | `bv-boot-b` | 64 MiB | B の FIT。 |
-| 8 | `bv-root-b` | 2048 MiB | B の SquashFS と FEC データ。 |
-| 9 | `bv-verity-b` | 64 MiB | B の dm-verity ハッシュツリー。 |
-| 10 | `bv-data` | 9200 MiB | A/B が共有する Btrfs の `/data`。 |
+| 番号 | 区画名・領域 | 開始位置 | 容量 | 内容 |
+|---|---|---:|---:|---|
+| — | 先頭領域 | 0 MiB | 4 MiB | 保護 MBR、主 GPT（Primary GPT）、最初の区画までの境界調整用の余白。 |
+| 1 | `bv-boot` | 4 MiB | 64 MiB | FAT の `/boot`。起動スクリプトを含む。 |
+| 2 | `bv-hss` | 68 MiB | 8 MiB | HSS が読む `payload.bin`。 |
+| — | 区画間の余白 | 76 MiB | 4 MiB | `bv-hss` の直後から `bv-env` の直前までの未割当て領域（76–80 MiB）。 |
+| 3 | `bv-env` | 80 MiB | 4 MiB | U-Boot の主環境は 80 MiB（`0x5000000`）、副環境は 81 MiB（`0x5100000`）から各 8 KiB。位置は eMMC の先頭からのオフセット。 |
+| 4 | `bv-boot-a` | 84 MiB | 64 MiB | A の FIT。 |
+| 5 | `bv-root-a` | 148 MiB | 2048 MiB | A の SquashFS と FEC データ。 |
+| 6 | `bv-verity-a` | 2196 MiB | 64 MiB | A の dm-verity ハッシュツリー。 |
+| 7 | `bv-boot-b` | 2260 MiB | 64 MiB | B の FIT。 |
+| 8 | `bv-root-b` | 2324 MiB | 2048 MiB | B の SquashFS と FEC データ。 |
+| 9 | `bv-verity-b` | 4372 MiB | 64 MiB | B の dm-verity ハッシュツリー。 |
+| 10 | `bv-data` | 4436 MiB | 9200 MiB | A/B が共有する Btrfs の `/data`。 |
+| — | 未割当て末尾 | 13636 MiB | 512 MiB 以上 | `bv-data` の直後からバックアップ GPT の手前まで。初期書込み時の discard で、eMMC がウェアレベリングに使える空き領域を確保しやすくする。 |
+| — | バックアップ GPT | 総セクター数 − 33 | 16.5 KiB | 最終 33 セクターに区画配列とヘッダーを置く。論理セクターは 512 B。 |
+
+10 区画の開始位置はすべて 4 MiB 境界にそろえます。Wic では `--align 4096`（KiB）を指定し、`bv-env` だけは `--offset=80M` で開始位置を固定します。境界をそろえる目的は、フラッシュの消去単位をまたぐ書込みを減らし、書込み増幅を抑えることです。実際の消去単位と効果は eMMC の実装に依存します。
 
 A と B の初期内容は同じスロット成果物です。RAUC が更新するのは非稼働側の 3 区画です。dm-verity のハッシュは既存の `md5`、FEC は 24 roots、FIT には `crc32` と LZ4 を使います。これらを署名の代わりにはしません。更新用バンドルには ML-DSA-87 / SHA-512 の CMS 署名を使います。
 
