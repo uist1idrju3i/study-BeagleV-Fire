@@ -141,15 +141,22 @@ def check():
         ("10-bv-fstrim-data.conf", "ExecStart=@BASE_SBINDIR@/fstrim --verbose /data"),
     ):
         unit = set((STORAGE / "files" / name).read_text().splitlines())
-        need({command, "RequiresMountsFor=/data", "ConditionPathIsMountPoint=/data",
-              "CPUWeight=20", "CPUSchedulingPolicy=batch", "Nice=19",
-              "IOSchedulingClass=idle", "IOWeight=20", "MemoryHigh=32M", "MemoryMax=64M",
+        need({command, "RequiresMountsFor=/data", "ConditionPathIsMountPoint=/data", "Slice=system-bvmaintenance.slice",
+              "CPUAffinity=0 1", "CPUWeight=1", "CPUSchedulingPolicy=idle", "Nice=19",
+              "IOSchedulingClass=idle", "IOWeight=1", "OOMScoreAdjust=1000", "MemoryHigh=32M", "MemoryMax=64M",
               "TasksMax=16", "NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=yes",
-              "ProtectKernelTunables=yes", "ProtectKernelModules=yes", "ReadWritePaths=/data"} <= unit,
+              "ProtectKernelTunables=yes", "ProtectKernelModules=yes", "ProtectKernelLogs=yes",
+              "ProtectControlGroups=yes", "ReadWritePaths=/data"} <= unit,
              f"{name}: maintenance must be low-priority and confined to the data mount")
         if name == "bv-btrfs-scrub.service":
             need("StateDirectory=btrfs" in unit, "scrub needs writable state for status and progress")
     pstore = (STORAGE / "files/10-bv-pstore-data.conf").read_text().splitlines()
+    boot_health = (STORAGE / "files/bv-boot-health.service").read_text().splitlines()
+    for name, unit in (("pstore", pstore), ("boot health", boot_health)):
+        need({"CPUAffinity=0 1", "Nice=19", "IOSchedulingClass=best-effort", "IOSchedulingPriority=7"} <= set(unit)
+             and not {"CPUSchedulingPolicy=idle", "IOSchedulingClass=idle", "OOMScoreAdjust=1000",
+                      "Slice=system-bvmaintenance.slice"}.intersection(unit),
+             f"{name}: use low priority without idle-only scheduling or early OOM selection")
     need("ExecStartPre=-@LIBEXECDIR@/bv-pstore-count /sys/fs/pstore" in pstore,
          "pstore must count entries before archival without blocking recovery on count failure")
     prepare = "ExecStartPre=-@LIBEXECDIR@/bv-pstore-retain --prepare /sys/fs/pstore /data/pstore"

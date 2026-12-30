@@ -1,0 +1,7 @@
+[Unit]
+Description=BeagleV-Fire background maintenance
+
+[Slice]
+AllowedCPUs=0-1
+CPUWeight=1
+IOWeight=1
