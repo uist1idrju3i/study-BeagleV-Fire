@@ -59,6 +59,7 @@ def read_csv(directory):
 output, log = launch("default", "--iterations", "3")
 assert states(log) == ["LED 1 0", "LED 0 0", "LED 1 0", "LED 0 0"], log
 assert "READY=1" in log
+assert log.splitlines().count("READY=1") == 1 and log.index("LED 1 0") < log.index("READY=1"), log
 samples, bins = read_csv(output)
 assert len(samples) == 3 and samples[0][0] > 0
 start = samples[0][0]
@@ -88,6 +89,7 @@ print("RT LED: overrun skips expired deadlines; wrapped ring preserves full hist
 
 output, log = launch("gpio-error", "--iterations", "1", exit_code=1, env={"BV_LED_FAIL_GPIO": "1"})
 assert "toggle LED0" in log and states(log) == ["LED 0 0"], log
+assert "READY=1" not in log and "WATCHDOG=1" not in log, log
 samples, bins = read_csv(output)
 assert not samples and sum(bins) == 0
 _, log = launch("invalid", "--period-ms", "0", exit_code=2)
@@ -95,6 +97,13 @@ assert "Usage:" in log
 _, log = launch("missing-chip", "--chip", "/dev/missing", exit_code=1)
 assert "/dev/missing" in log
 print("RT LED: invalid options, missing chip, GPIO error, and empty telemetry passed")
+
+output, log = launch("watchdog-gpio-error", "--period-ms", "2", exit_code=1,
+                     env={"BV_LED_REAL_TIME": "1", "BV_LED_FAIL_GPIO_AFTER_WATCHDOG": "1"})
+before, after = log.split("GPIO failed after watchdog\n")
+assert before.index("LED 1 ") < before.index("READY=1") < before.index("WATCHDOG=1"), log
+assert "WATCHDOG=1" not in after and "toggle LED0" in after, log
+print("RT LED: readiness follows the first successful write; watchdog stops on subsequent GPIO failure")
 
 for chip, env in (("/dev/gpiochip1", {}), ("/dev/gpiochip9", {"BV_LED_WRONG_OFFSET": "1"})):
     output, log = launch("wrong-chip", "--chip", chip, "--iterations", "1", env=env, exit_code=1)

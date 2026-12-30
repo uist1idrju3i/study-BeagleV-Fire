@@ -14,7 +14,7 @@ if [ ! -f "$launcher" ]; then
     tmp=$(mktemp "$cache_dir/tools/kas-container.XXXXXXXX")
     trap 'rm -f -- "$tmp"' EXIT
     trap 'exit 1' HUP INT TERM
-    curl --fail --silent --show-error --location \
+    curl --fail --silent --show-error --location --retry 3 \
         "https://raw.githubusercontent.com/siemens/kas/$kas_commit/kas-container" \
         --output "$tmp"
     printf '%s  %s\n' "$kas_sha256" "$tmp" | sha256sum --check >&2
@@ -28,28 +28,51 @@ fi
 export KAS_CONTAINER_IMAGE=ghcr.io/siemens/kas/kas@sha256:4b210b0be3c887875973c4f4c35470b4ecf3edd2346c9de1bdd33feae5b86e94
 export KAS_WORK_DIR="$repo_dir"
 export KAS_BUILD_DIR="$repo_dir/build"
-variant=
-for arg do
-    case "$arg" in
-        -c|--cmd|--command|--) break ;;
-        beaglev-fire.yml|*/beaglev-fire.yml)
-            variant=official
-            break
-            ;;
-        beaglev-fire-rt-dev.yml|*/beaglev-fire-rt-dev.yml)
-            variant=dev
-            break
-            ;;
-        beaglev-fire-rt-release.yml|*/beaglev-fire-rt-release.yml)
-            variant=release
-            break
-            ;;
-        beaglev-fire-rt-sgl.yml|*/beaglev-fire-rt-sgl.yml)
-            variant=sgl
-            break
-            ;;
-    esac
-done
+kas_variant() {
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --runtime-args|--docker-args|--ssh-dir|--aws-dir|--git-credential-store|--git-credential-socket|-l|--log-level)
+                [ "$#" -gt 1 ] || return 0
+                shift 2
+                ;;
+            --isar|--isar-privileged|--isar-rootless|--kvm|--ssh-agent|--no-proxy-from-env|--repo-ro|--repo-rw)
+                shift
+                ;;
+            build|shell|checkout|dump|lock|menu|diff|for-all-repos|clean|cleansstate|cleanall|purge)
+                subcommand=$1
+                shift
+                break
+                ;;
+            *) return 0 ;;
+        esac
+    done
+
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --) return 0 ;;
+            -c|--cmd|--command|--format|--indent|--provenance|--skip|--target|--task)
+                [ "$#" -gt 1 ] || return 0
+                shift 2
+                ;;
+            -*) shift ;;
+            *)
+                if [ "$subcommand" = for-all-repos ] && [ "$#" -eq 1 ]; then
+                    return 0
+                fi
+                config=${1%%:*}
+                case "${config##*/}" in
+                    beaglev-fire.yml) printf '%s\n' official ;;
+                    beaglev-fire-rt-dev.yml) printf '%s\n' dev ;;
+                    beaglev-fire-rt-release.yml) printf '%s\n' release ;;
+                    beaglev-fire-rt-sgl.yml) printf '%s\n' sgl ;;
+                esac
+                return 0
+                ;;
+        esac
+    done
+}
+
+variant=$(kas_variant "$@")
 
 docker_is_rootless() {
     [ "$(docker context show 2>/dev/null)" = rootless ] && return 0

@@ -46,6 +46,7 @@ struct demo {
     struct gpiod_line_request *request;
     pthread_t supervisor;
     atomic_int_fast64_t deadline;
+    atomic_bool completed_cycle;
     atomic_bool finished;
     int error;
     const char *failed_at;
@@ -268,6 +269,10 @@ static void *run_leds(void *arg)
         record(d, (struct sample){deadline, late, finished - started, missed});
         deadline += (missed + 1) * d->opt.period_ns;
         atomic_store_explicit(&d->deadline, deadline, memory_order_relaxed);
+        if (!i) {
+            atomic_store_explicit(&d->completed_cycle, true, memory_order_release);
+            pthread_kill(d->supervisor, SIGUSR1);
+        }
     }
 
     atomic_store_explicit(&d->finished, true, memory_order_release);
@@ -297,14 +302,20 @@ static int supervise(const sigset_t *signals, const struct demo *d)
     int enabled = sd_watchdog_enabled(0, &usec);
     if (enabled < 0)
         return -enabled;
-    int result = sd_notify(0, "READY=1");
-    if (result < 0)
-        return -result;
-
     int64_t interval = enabled ? (int64_t)(usec > INT64_MAX / 1000 ? INT64_MAX / 1000 : usec) * 500 : 0;
     struct timespec timeout = ns_to_time(interval);
-    while (!atomic_load_explicit(&d->finished, memory_order_acquire)) {
-        int signo = enabled ? sigtimedwait(signals, NULL, &timeout) : sigwaitinfo(signals, NULL);
+    bool ready = false;
+    for (;;) {
+        bool finished = atomic_load_explicit(&d->finished, memory_order_acquire);
+        if (!ready && atomic_load_explicit(&d->completed_cycle, memory_order_acquire)) {
+            int result = sd_notify(0, "READY=1");
+            if (result < 0)
+                return -result;
+            ready = true;
+        }
+        if (finished)
+            break;
+        int signo = enabled && ready ? sigtimedwait(signals, NULL, &timeout) : sigwaitinfo(signals, NULL);
         if (signo == SIGINT || signo == SIGTERM)
             break;
         if (signo >= 0 || errno == EINTR)
@@ -316,8 +327,9 @@ static int supervise(const sigset_t *signals, const struct demo *d)
         if (now < 0)
             return errno;
         // Don't feed the watchdog once the worker stops advancing its deadlines.
-        if (now - atomic_load_explicit(&d->deadline, memory_order_relaxed) <= interval) {
-            result = sd_notify(0, "WATCHDOG=1");
+        if (now - atomic_load_explicit(&d->deadline, memory_order_relaxed) <= interval &&
+            !atomic_load_explicit(&d->finished, memory_order_acquire)) {
+            int result = sd_notify(0, "WATCHDOG=1");
             if (result < 0)
                 return -result;
         }

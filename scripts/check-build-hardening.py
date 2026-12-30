@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Audit BeagleV-Fire build policy and optionally a target environment, kernel .config, or rootfs ELF files."""
+
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PRODUCT = ROOT / "kas/product/beaglev-fire-rt.yml"
+FRAGMENT = ROOT / "meta-beaglev-rt/recipes-kernel/linux/files/bv-hardening.cfg"
+FLAGS = {
+    "lcl_maybe_fortify": "-D_FORTIFY_SOURCE=3",
+    "SECURITY_STACK_PROTECTOR:append:class-target": "-fstack-clash-protection",
+    "TARGET_CFLAGS:append:class-target:riscv64": "-mtune=sifive-5-series",
+}
+ENABLED = {
+    "CGROUPS", "BLK_CGROUP", "BLK_CGROUP_IOCOST", "CGROUP_PIDS", "MEMCG",
+    "DEBUG_WX", "RANDOMIZE_KSTACK_OFFSET", "RANDOMIZE_KSTACK_OFFSET_DEFAULT",
+    "SECURITY", "SECURITY_YAMA", "SECURITY_DMESG_RESTRICT", "FORTIFY_SOURCE", "HARDENED_USERCOPY",
+    "SLAB_FREELIST_HARDENED", "SLAB_FREELIST_RANDOM", "RANDOM_KMALLOC_CACHES", "LIST_HARDENED",
+    "SECCOMP", "SECCOMP_FILTER", "STACKPROTECTOR_STRONG",
+}
+DISABLED = {"BPF_SYSCALL", "IO_URING", "DEVMEM", "DEBUG_FS", "KEXEC", "KEXEC_FILE", "KPROBES", "LEGACY_PTYS"}
+
+
+def assignments(text):
+    return dict(re.findall(r'^\s*(?:export )?([\w:-]+)\s*=\s*"([^"\n]*)"$', text, re.MULTILINE))
+
+
+def audit_flags(path, *, resolved=False):
+    settings = assignments(path.read_text())
+    flags = {flag: settings.get(key, "") for key, flag in FLAGS.items()}
+    if resolved:
+        if settings.get("MACHINE") != "beaglev-fire":
+            raise ValueError(f"{path}: expected a BeagleV-Fire target environment")
+        effective = " ".join(settings.get(key, "") for key in ("TARGET_CC_ARCH", "CFLAGS", "CPPFLAGS"))
+        flags = dict.fromkeys(FLAGS.values(), effective)
+    for flag, actual in flags.items():
+        if flag not in set(re.findall(r"[^\s'\"]+", actual)):
+            raise ValueError(f"{path}: missing {flag}")
+
+
+def audit_kconfig(path, *, resolved=False):
+    values = {}
+    for line in path.read_text().splitlines():
+        if line.startswith("CONFIG_") and "=" in line:
+            name, value = line[7:].split("=", 1)
+        else:
+            match = re.fullmatch(r"# CONFIG_(\w+) is not set", line)
+            if not match:
+                continue
+            name, value = match[1], "n"
+        values.setdefault(name, set()).add(value)
+    expected = dict.fromkeys(ENABLED, "y") | dict.fromkeys(DISABLED, "n") | {"DEFAULT_MMAP_MIN_ADDR": "65536"}
+    for name, value in sorted(expected.items()):
+        actual = values.get(name, {"n"} if resolved and value == "n" else set())
+        if actual != {value}:
+            result = ", ".join(sorted(actual)) or "missing"
+            raise ValueError(f"{path}: CONFIG_{name} expected {value}, found {result}")
+
+
+def elf_hardening(readelf, path):
+    result = subprocess.run([readelf, "-Whld", path], capture_output=True, text=True,
+                            env={**os.environ, "LC_ALL": "C"})
+    kind = re.search(r"^\s*Type:\s+(\w+)", result.stdout, re.MULTILINE)
+    if result.returncode or result.stderr or not kind:
+        raise ValueError(result.stderr.strip() or "ELF type unavailable")
+    if kind[1] not in {"EXEC", "DYN"}:
+        return None
+    segments = {line.split()[0]: "".join(line.split()[6:-1]) for line in result.stdout.splitlines()
+                if line.split() and line.split()[0] in {"GNU_STACK", "GNU_RELRO"}}
+    binding = any(
+        tag == "BIND_NOW" or "NOW" in flags.split()
+        for tag, flags in re.findall(r"^\s*0x[\da-f]+\s+\((FLAGS_1|FLAGS|BIND_NOW)\)[ \t]*(.*)$",
+                                     result.stdout, re.MULTILINE)
+    )
+    missing = []
+    if kind[1] == "EXEC":
+        missing.append("PIE")
+    if "GNU_RELRO" not in segments or not binding:
+        missing.append("Full RELRO")
+    if "E" in segments.get("GNU_STACK", "E"):
+        missing.append("NX stack")
+    return missing
+
+
+def audit_elf(rootfs):
+    readelf = shutil.which("readelf")
+    if not readelf or not rootfs.is_dir():
+        raise ValueError("--elf-dir requires readelf and a rootfs directory")
+    errors = []
+    audited = 0
+    for directory, dirs, files in os.walk(rootfs, onerror=lambda error: errors.append(str(error))):
+        dirs.sort()
+        for name in sorted(files):
+            path = Path(directory) / name
+            if path.is_symlink() or not path.is_file():
+                continue
+            try:
+                with path.open("rb") as stream:
+                    if stream.read(4) != b"\x7fELF":
+                        continue
+                missing = elf_hardening(readelf, path)
+                if missing is not None:
+                    audited += 1
+                if missing:
+                    errors.append(f"{path.relative_to(rootfs)}: missing {', '.join(missing)}")
+            except (OSError, ValueError) as error:
+                errors.append(f"{path.relative_to(rootfs)}: {error}")
+    if not audited:
+        errors.append("no executable or shared-object ELF files checked")
+    if errors:
+        raise ValueError("\n".join(errors))
+    print(f"ELF hardening: {audited} executables and shared objects passed PIE/RELRO/NX policy")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--env", type=Path, help="bitbake -e output for a BeagleV-Fire target C recipe")
+    parser.add_argument("--kconfig", type=Path, help="resolved kernel .config")
+    parser.add_argument("--elf-dir", type=Path, help="unpacked target rootfs for ELF checks")
+    args = parser.parse_args()
+    try:
+        audit_flags(PRODUCT)
+        audit_kconfig(FRAGMENT)
+        if args.env:
+            audit_flags(args.env, resolved=True)
+            print("Build environment: BeagleV-Fire target compiler flags passed")
+        if args.kconfig:
+            audit_kconfig(args.kconfig, resolved=True)
+            print("Resolved Kconfig: BeagleV-Fire kernel hardening passed")
+        if args.elf_dir:
+            audit_elf(args.elf_dir)
+    except (OSError, ValueError) as error:
+        sys.exit(f"Build hardening: {error}")
+    print("Static hardening: BeagleV-Fire product compiler and kernel policy passed")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+export LC_ALL=C
 
 fail()
 {
@@ -7,10 +8,81 @@ fail()
     exit 1
 }
 
+block_identity()
+{
+    identity=$(stat -L -c '%t:%T:%F' "$1") || return 1
+    case "$identity" in
+        *:*:'block special file') ;;
+        *) return 1 ;;
+    esac
+    major=${identity%%:*}
+    minor=${identity#*:}
+    minor=${minor%%:*}
+    printf '%d:%d\n' "0x$major" "0x$minor"
+}
+
+transient_error()
+{
+    case "$1" in
+        'rauc mark: already processing a different method'|\
+        'rauc mark: Timeout was reached'|\
+        'rauc mark: Did not receive a reply.'*|\
+        'rauc mark: The connection is closed'|\
+        'rauc mark: Message recipient disconnected from message bus without replying'|\
+        'rauc mark: error creating proxy: The connection is closed'|\
+        'rauc mark: error creating proxy: Could not connect: Connection refused'|\
+        'rauc mark: error creating proxy: Could not connect: Connection reset by peer')
+            return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 root_device=$(findmnt -rn -o MAJ:MIN --mountpoint / --types squashfs --options ro) ||
     fail rootfs expected_read_only_squashfs
 root_name=$(cat "/sys/dev/block/$root_device/dm/name") || fail rootfs expected_device_mapper
 [ "$root_name" = bv-root ] || fail rootfs unexpected_device_mapper
+
+cmdline=$(cat /proc/cmdline) || fail rootfs cannot_read_boot_parameters
+slot=''
+root_uuid=''
+hash_uuid=''
+set -f
+# The kernel command line consists of whitespace-separated boot arguments.
+# shellcheck disable=SC2086
+set -- $cmdline
+set +f
+for arg do
+    case "$arg" in
+        rauc.slot=?*) [ -z "$slot" ] || fail rootfs duplicate_boot_slot; slot=${arg#*=} ;;
+        bv.root=?*) [ -z "$root_uuid" ] || fail rootfs duplicate_root_uuid; root_uuid=${arg#*=} ;;
+        bv.hash=?*) [ -z "$hash_uuid" ] || fail rootfs duplicate_hash_uuid; hash_uuid=${arg#*=} ;;
+        rauc.slot=|bv.root=|bv.hash=) fail rootfs empty_boot_parameter ;;
+    esac
+done
+case "$slot" in
+    A) suffix=a ;;
+    B) suffix=b ;;
+    *) fail rootfs invalid_boot_slot ;;
+esac
+for uuid in "$root_uuid" "$hash_uuid"; do
+    case "$uuid" in
+        ''|*[!0-9a-f-]*) fail rootfs invalid_partition_uuid ;;
+    esac
+done
+
+root_backing=$(block_identity "/dev/disk/by-partuuid/$root_uuid") || fail rootfs unknown_root_uuid
+hash_backing=$(block_identity "/dev/disk/by-partuuid/$hash_uuid") || fail rootfs unknown_hash_uuid
+slot_root=$(block_identity "/dev/disk/by-partlabel/bv-root-$suffix") || fail rootfs missing_slot_root
+slot_hash=$(block_identity "/dev/disk/by-partlabel/bv-verity-$suffix") || fail rootfs missing_slot_hash
+[ "$root_backing" != "$hash_backing" ] && [ "$root_backing" = "$slot_root" ] &&
+    [ "$hash_backing" = "$slot_hash" ] || fail rootfs backing_partition_mismatch
+table=$(dmsetup table -j "${root_device%:*}" -m "${root_device#*:}") || fail rootfs cannot_read_verity_table
+printf '%s\n' "$table" | awk -v root="$slot_root" -v hash="$slot_hash" '
+    $1 == "0" && $2 ~ /^[1-9][0-9]*$/ && $3 == "verity" &&
+        $5 == root && $6 == hash { valid = 1 }
+    END { exit !(NR == 1 && valid) }
+' || fail rootfs verity_table_mismatch
+
 findmnt -rne --mountpoint /data --source PARTLABEL=bv-data --types btrfs --options rw >/dev/null ||
     fail data expected_writable_btrfs
 
@@ -18,5 +90,14 @@ for service in rauc.service systemd-networkd.service unbound.service chronyd.ser
     systemctl is-active --quiet "$service" || fail "$service" not_active
 done
 
-rauc status mark-good || fail rauc mark_good_command_failed
+for attempt in 1 2 3; do
+    if output=$(rauc status mark-good 2>&1); then
+        [ -z "$output" ] || printf '%s\n' "$output"
+        break
+    fi
+    printf '%s\n' "$output" >&2
+    transient_error "$output" || fail rauc mark_good_command_failed
+    [ "$attempt" -lt 3 ] || fail rauc transient_retries_exhausted
+    sleep 1
+done
 printf 'BV_RAUC_MARK_GOOD result=ok\n'

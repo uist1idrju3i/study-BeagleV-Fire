@@ -86,6 +86,9 @@ jobs:
       - name: Check RT configuration
         run: python3 scripts/check-rt-config.py
 
+      - name: Test kas-container argument handling
+        run: python3 scripts/test-kas-container.py
+
       - name: Test network drop statistics and zram recovery
         run: python3 scripts/test-runtime-maintenance.py
 
@@ -95,13 +98,68 @@ jobs:
       - name: Test RT LED demo
         run: scripts/test-rt-led.sh
 
+      - name: Check FIT version and build hardening
+        run: |
+          python3 scripts/check-fitimage-version.py
+          python3 scripts/test-fitimage-version.py
+          python3 scripts/check-build-hardening.py
+          python3 scripts/test-build-hardening.py
+          python3 scripts/check-package-policy.py
+
       - name: Test QEMU boot log checks
         run: python3 scripts/test-qemu-boot-log.py
 
       - name: Check storage layout and provisioning
         run: |
           python3 scripts/check-storage-layout.py
+          python3 scripts/check-rauc-env-copies.py --help >/dev/null
           python3 scripts/test-emmc-provision.py
+          python3 scripts/test-rauc-env-copies.py
+
+  kas-locks:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install kas
+        run: |
+          python3 -m venv "$RUNNER_TEMP/kas-venv"
+          "$RUNNER_TEMP/kas-venv/bin/python" -m pip install 'kas==5.5'
+
+      - name: Verify kas locks
+        run: |
+          export KAS_WORK_DIR
+          KAS_WORK_DIR="$(mktemp -d "$RUNNER_TEMP/kas-work.XXXXXXXX")"
+          export KAS_CLONE_DEPTH=1
+          kas="$RUNNER_TEMP/kas-venv/bin/kas"
+          for config in beaglev-fire beaglev-fire-rt-dev beaglev-fire-rt-release beaglev-fire-rt-sgl; do
+            case "$config" in
+              *-dev|*-release) lock=kas/product/beaglev-fire-rt.lock.yml ;;
+              *) lock="kas/$config.lock.yml" ;;
+            esac
+            "$kas" dump --format json "kas/$config.yml" > "$KAS_WORK_DIR/config.json"
+            python3 - "$KAS_WORK_DIR/config.json" "$lock" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1]) as source:
+              config = json.load(source)
+          overrides = config.get("overrides", {}).get("repos", {})
+          for name, repo in config["repos"].items():
+              pin = (repo or {}).get("commit")
+              locked = overrides.get(name, {}).get("commit")
+              if pin and pin != locked:
+                  sys.exit(f"{sys.argv[2]}: {name} pins {pin} but the lock specifies {locked or 'no commit'}")
+          PY
+            "$kas" dump --lock "kas/$config.yml" > "$KAS_WORK_DIR/lock.yml"
+            diff -u "$lock" "$KAS_WORK_DIR/lock.yml"
+            printf 'Verified %s against %s\n' "kas/$config.yml" "$lock"
+          done
 
   docs-lint:
     runs-on: ubuntu-26.04

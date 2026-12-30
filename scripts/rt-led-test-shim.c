@@ -6,6 +6,7 @@
 #include <gpiod.h>
 #include <pthread.h>
 #include <sched.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -31,6 +32,7 @@ static struct gpiod_line_settings settings;
 static struct gpiod_line_config config;
 static struct gpiod_request_config request_config;
 static struct gpiod_line_request request;
+static atomic_bool watchdog_sent;
 
 static _Thread_local int64_t tick;
 static _Thread_local unsigned int sleeps;
@@ -189,6 +191,12 @@ int gpiod_line_request_set_value(struct gpiod_line_request *r, unsigned int offs
         errno = EIO;
         return -1;
     }
+    if (getenv("BV_LED_FAIL_GPIO_AFTER_WATCHDOG") &&
+        atomic_load_explicit(&watchdog_sent, memory_order_acquire)) {
+        fputs("GPIO failed after watchdog\n", stderr);
+        errno = EIO;
+        return -1;
+    }
     r->values[offset] = value;
     if (tick)
         tick += 4000;
@@ -216,5 +224,7 @@ int sd_notify(int unset, const char *state)
 {
     assert(!unset);
     fprintf(stderr, "%s\n", state);
+    if (!strcmp(state, "WATCHDOG=1"))
+        atomic_store_explicit(&watchdog_sent, true, memory_order_release);
     return 1;
 }

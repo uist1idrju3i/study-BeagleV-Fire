@@ -180,6 +180,13 @@ def check_network():
     require(set(drops["Unit"]["After"].split()) == {"systemd-networkd.service", "multi-user.target"}
             and drops["Service"]["RuntimeDirectoryPreserve"] == "yes",
             "network drops: sample after normal boot and preserve the previous counters")
+    contains(NETWORK / "bv-network-drops.service",
+             "CPUWeight=20", "CPUSchedulingPolicy=batch", "Nice=19",
+             "IOSchedulingClass=idle", "IOWeight=20", "MemoryHigh=16M", "MemoryMax=32M",
+             "TasksMax=16", "ProtectSystem=strict", "RuntimeDirectory=bv-network-drops")
+    contains(NETWORK / "bv-firewall.service",
+             "PrivateDevices=yes", "ProtectKernelTunables=yes", "ProtectKernelModules=yes",
+             "CapabilityBoundingSet=CAP_NET_ADMIN", "RestrictAddressFamilies=AF_NETLINK AF_UNIX")
     timer = read_ini(NETWORK / "bv-network-drops.timer")
     require(timer["Timer"]["OnBootSec"] == timer["Timer"]["OnUnitInactiveSec"] == "1min"
             and timer["Install"]["WantedBy"] == "timers.target",

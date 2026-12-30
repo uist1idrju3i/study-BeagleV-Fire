@@ -4,18 +4,22 @@ from copy import deepcopy
 import hashlib
 import os
 from pathlib import Path
+import runpy
 import stat
-from subprocess import run
+from subprocess import CalledProcessError, run
+import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from bv_emmc import HSS_TYPE, LAYOUT, MIB, MIN_TAIL, SECTOR, bmap_holes, discard_extent, layout, provision, target_info
+from bv_emmc import main, verify_cid
 
 CAPACITY = 15_750_000_128
 NODE = "/dev/mmcblk0"
 DEVICE_ID = "179:0"
+CID = "0123456789abcdef0123456789abcdef"
 
 
 def gpt(capacity):
@@ -136,6 +140,30 @@ class BmapTest(unittest.TestCase):
                 bmap_holes(image, bmap, size)
 
 
+class CidTest(unittest.TestCase):
+    def test_read_match_mismatch_and_missing_cid(self):
+        with TemporaryDirectory() as directory:
+            sys_devices = Path(directory)
+            cid = sys_devices / DEVICE_ID / "device/cid"
+            cid.parent.mkdir(parents=True)
+            device = os.makedev(179, 0)
+            cid.write_text(CID.upper() + "\n")
+            verify_cid(device, CID, sys_devices)
+            with self.assertRaisesRegex(ValueError, "CID mismatch"):
+                verify_cid(device, "0" * 32, sys_devices)
+            cid.unlink()
+            with self.assertRaisesRegex(ValueError, "cannot read a valid CID"):
+                verify_cid(device, CID, sys_devices)
+
+    def test_cli_passes_optional_cid(self):
+        args = ["bv-emmc-provision", "--device", NODE, "--image", "image.wic", "--bmap", "image.wic.bmap"]
+        for extra, expected in (([], None), (["--cid", CID], CID)):
+            with self.subTest(cid=expected), patch.object(sys, "argv", args + extra), \
+                    patch("bv_emmc.provision") as provision_mock:
+                main()
+                self.assertEqual(provision_mock.call_args.args[-1], expected)
+
+
 class ProvisionTest(unittest.TestCase):
     def test_dry_run_write_and_failure_paths(self):
         with TemporaryDirectory() as temp:
@@ -157,11 +185,13 @@ class ProvisionTest(unittest.TestCase):
                 patch("bv_emmc.ensure_inactive", return_value=(CAPACITY, MIB)) as inactive,
                 patch("bv_emmc.bmap_holes", return_value=[(4096, 8192)]) as mapping,
                 patch("bv_emmc.run") as command,
+                patch("bv_emmc.verify_cid") as cid_check,
                 patch("builtins.print"),
             ):
                 provision(NODE, image, bmap, False)
                 command.assert_not_called()
                 provision(NODE, image, bmap, True)
+                cid_check.assert_not_called()
                 calls = [call.args for call in command.call_args_list]
                 self.assertEqual([(cmd[0], cmd[1]) for cmd in calls], [
                     ("blkdiscard", "--zeroout"), ("bmaptool", "copy"),
@@ -170,6 +200,13 @@ class ProvisionTest(unittest.TestCase):
                 self.assertTrue(all(cmd[-1] == f"/proc/{os.getpid()}/fd/9" for cmd in calls))
                 self.assertEqual(calls[0][2:-1], ("--offset", "4096", "--length", "8192"))
                 command.reset_mock()
+                provision(NODE, image, bmap, False, CID)
+                cid_check.assert_called_once_with(rdev, CID)
+                command.assert_not_called()
+                cid_check.side_effect = ValueError("CID mismatch")
+                with self.assertRaisesRegex(ValueError, "CID mismatch"):
+                    provision(NODE, image, bmap, True, CID)
+                command.assert_not_called()
                 mapping.side_effect = ValueError("checksum")
                 with self.assertRaisesRegex(ValueError, "checksum"):
                     provision(NODE, image, bmap, True)
@@ -189,7 +226,7 @@ class BootHealthTest(unittest.TestCase):
     helper = (Path(__file__).resolve().parent.parent /
               "meta-beaglev-rt/recipes-core/rauc/files/bv-rauc-mark-good")
 
-    def run_health(self, failure=""):
+    def run_health(self, failure="", slot="A"):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             stub = root / "findmnt"
@@ -201,27 +238,74 @@ case ${0##*/} in
             *' --mountpoint /data '*) [ "$FAILURE" != data ] ;;
             *) exit 1 ;;
         esac ;;
-    cat) [ "$FAILURE" != mapper ] && printf '%s\n' bv-root ;;
+    cat)
+        case "$1" in
+            /sys/dev/block/253:0/dm/name) [ "$FAILURE" != mapper ] && printf '%s\n' bv-root ;;
+            /proc/cmdline)
+                case "$SLOT" in
+                    A) uuid_args='bv.root=aa bv.hash=ab' ;;
+                    B) uuid_args='bv.root=ba bv.hash=bb' ;;
+                    *) exit 1 ;;
+                esac
+                case "$FAILURE" in
+                    duplicate-slot) uuid_args="$uuid_args rauc.slot=$SLOT" ;;
+                    same-device) uuid_args='bv.root=aa bv.hash=aa' ;;
+                    wrong-slot) uuid_args='bv.root=ba bv.hash=bb' ;;
+                esac
+                printf 'rauc.slot=%s %s\n' "$SLOT" "$uuid_args" ;;
+            *) exit 1 ;;
+        esac ;;
+    stat)
+        case "$4" in
+            /dev/disk/by-partuuid/aa|/dev/disk/by-partlabel/bv-root-a) minor=5 ;;
+            /dev/disk/by-partuuid/ab|/dev/disk/by-partlabel/bv-verity-a) minor=6 ;;
+            /dev/disk/by-partuuid/ba|/dev/disk/by-partlabel/bv-root-b) minor=8 ;;
+            /dev/disk/by-partuuid/bb|/dev/disk/by-partlabel/bv-verity-b) minor=9 ;;
+            *) exit 1 ;;
+        esac
+        printf 'b3:%s:block special file\n' "$minor" ;;
+    dmsetup)
+        [ "$*" = 'table -j 253 -m 0' ] || exit 1
+        case "$SLOT" in A) devices='179:5 179:6' ;; B) devices='179:8 179:9' ;; esac
+        case "$FAILURE" in
+            dmsetup) exit 1 ;;
+            wrong-table) devices='179:5 179:5' ;;
+            multi-target) printf '0 8 linear 179:5 0\n' ;;
+        esac
+        printf '0 8 verity 1 %s 4096 4096 1 1 sha256 digest salt\n' "$devices" ;;
     systemctl) [ "$3" != "$FAILURE" ] ;;
     rauc) [ "$*" = 'status mark-good' ] || exit 1
-        printf '%s\n' called > "$CALL_LOG"
-        [ "$FAILURE" != rauc ] ;;
+        previous=0
+        [ ! -f "$CALL_LOG" ] || previous=$(wc -l < "$CALL_LOG")
+        printf '%s\n' called >> "$CALL_LOG"
+        case "$FAILURE:$previous" in
+            rauc:*) echo 'rauc mark: bootloader configuration is invalid' >&2; exit 1 ;;
+            busy:0) echo 'rauc mark: already processing a different method' >&2; exit 1 ;;
+            disconnected:0) echo 'rauc mark: The connection is closed' >&2; exit 1 ;;
+            timeout:*) echo 'rauc mark: Timeout was reached' >&2; exit 1 ;;
+        esac ;;
+    sleep) [ "$*" = '1' ] ;;
+    reboot) touch "$CALL_LOG.reboot"; exit 1 ;;
 esac
 """)
             stub.chmod(0o755)
-            for command in ("cat", "systemctl", "rauc"):
+            for command in ("cat", "stat", "dmsetup", "systemctl", "rauc", "sleep", "reboot"):
                 (root / command).symlink_to(stub)
             calls = root / "called"
             result = run(["sh", self.helper], capture_output=True, text=True,
                          env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}",
-                              "FAILURE": failure, "CALL_LOG": str(calls)})
-            return result, calls.exists()
+                              "FAILURE": failure, "CALL_LOG": str(calls), "SLOT": slot})
+            self.assertFalse((root / "called.reboot").exists())
+            return result, len(calls.read_text().splitlines()) if calls.exists() else 0
 
     def test_healthy_boot_confirms_slot(self):
         result, called = self.run_health()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(called)
         self.assertIn("result=ok", result.stdout)
+        result, called = self.run_health(slot="B")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(called, 1)
 
     def test_unhealthy_boot_leaves_slot_unconfirmed(self):
         for failure in ("rootfs", "mapper", "data", "rauc.service", "systemd-networkd.service",
@@ -233,6 +317,104 @@ esac
                 check = "rootfs" if failure == "mapper" else failure
                 self.assertIn(f"result=failed check={check} reason=", result.stderr)
                 self.assertNotIn("result=ok", result.stdout)
+
+    def test_backing_devices_and_boot_slot_must_match(self):
+        for failure in ("same-device", "wrong-slot", "wrong-table", "multi-target", "duplicate-slot", "dmsetup"):
+            with self.subTest(failure=failure):
+                result, called = self.run_health(failure)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertEqual(called, 0)
+                self.assertIn("result=failed check=rootfs reason=", result.stderr)
+
+    def test_transient_dbus_failure_retried(self):
+        for failure in ("busy", "disconnected"):
+            with self.subTest(failure=failure):
+                result, called = self.run_health(failure)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(called, 2)
+                self.assertIn("result=ok", result.stdout)
+
+    def test_retry_exhaustion(self):
+        result, called = self.run_health("timeout")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(called, 3)
+        self.assertIn("reason=transient_retries_exhausted", result.stderr)
+
+    def test_permanent_error_is_not_retried(self):
+        result, called = self.run_health("rauc")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(called, 1)
+        self.assertIn("reason=mark_good_command_failed", result.stderr)
+
+
+class SlotPublicationTest(unittest.TestCase):
+    def test_verified_set_is_published_and_failure_preserves_previous_set(self):
+        builder = (Path(__file__).resolve().parents[1] /
+                   "meta-beaglev-rt/recipes-core/storage/files/bv-slot.py")
+        build_slot = runpy.run_path(str(builder))["build_slot"]
+        digest = "a" * 64
+        with TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            deploy = workspace / "deploy"
+            deploy.mkdir()
+            destination = deploy / "image.slot"
+            squashfs, fit = workspace / "squashfs", workspace / "fit"
+            fit.write_bytes(b"FIT")
+            fail_verify = False
+
+            def format_verity(args, **kwargs):
+                self.assertEqual(args[:2], ["veritysetup", "format"])
+                self.assertIn("--hash=sha256", args)
+                self.assertIn("--fec-roots=24", args)
+                root, verity = args[-2:]
+                self.assertIn(f"--fec-device={root}", args)
+                self.assertIn("--fec-offset=4096", args)
+                self.assertEqual(root.stat().st_size, 4096)
+                self.assertEqual(verity.stat().st_size, 64 * MIB)
+                with verity.open("r+b") as image:
+                    image.write(root.read_bytes()[:3])
+                return f"Root hash: {digest}\n"
+
+            def tools(args, **kwargs):
+                if args[:2] == ["veritysetup", "verify"]:
+                    self.assertEqual(args[-1], digest)
+                    self.assertEqual(args[2:-3], formatter.call_args.args[0][3:-2])
+                    if fail_verify:
+                        raise CalledProcessError(1, args)
+                else:
+                    self.assertEqual(args[:3], ["fdtput", "-t", "s"])
+                    self.assertEqual(args[4:], ["/", "bv,root-hash", digest])
+                    args[3].write_bytes(fit.read_bytes() + digest.encode())
+
+            with (patch("subprocess.check_output", side_effect=format_verity) as formatter,
+                  patch("subprocess.run", side_effect=tools) as commands):
+                fail_verify = True
+                squashfs.write_bytes(b"bad")
+                with self.assertRaises(CalledProcessError):
+                    build_slot(squashfs, fit, destination)
+                self.assertFalse(destination.exists())
+                fail_verify = False
+                for version in (b"old", b"new"):
+                    squashfs.write_bytes(version)
+                    build_slot(squashfs, fit, destination)
+                    self.assertEqual(set(p.name for p in destination.iterdir()),
+                                     {"rootfs.img", "verity.img", "boot.img"})
+                    for artifact in ("rootfs.img", "verity.img"):
+                        with (destination / artifact).open("rb") as file:
+                            self.assertEqual(file.read(3), version)
+                previous = {p.name: (p.stat().st_ino, p.stat().st_size) for p in destination.iterdir()}
+                fail_verify = True
+                squashfs.write_bytes(b"bad")
+                with self.assertRaises(CalledProcessError):
+                    build_slot(squashfs, fit, destination)
+                self.assertEqual(commands.call_args.args[0][:2], ["veritysetup", "verify"])
+                self.assertEqual({p.name: (p.stat().st_ino, p.stat().st_size) for p in destination.iterdir()},
+                                 previous)
+                self.assertEqual((destination / "boot.img").read_bytes(), b"FIT" + digest.encode())
+                for artifact in ("rootfs.img", "verity.img"):
+                    with (destination / artifact).open("rb") as file:
+                        self.assertEqual(file.read(3), b"new")
+                self.assertEqual(set(workspace.iterdir()), {squashfs, fit, deploy})
 
 
 if __name__ == "__main__":

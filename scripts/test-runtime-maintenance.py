@@ -233,5 +233,92 @@ class PstoreCountTest(unittest.TestCase):
                          (1, "", f"BV_PSTORE: cannot read {missing}\n"))
 
 
+class PstoreRetainTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.helper = Path(temp.name) / "bv-pstore-retain"
+        subprocess.run([
+            "cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+            CORE / "storage/files/bv-pstore-retain.c", "-o", cls.helper,
+        ], check=True)
+
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.archive = self.root / "archive"
+        self.source = self.root / "source"
+        self.archive.mkdir()
+        self.source.mkdir()
+
+    def write_records(self, count, size, directory=None):
+        directory = directory or self.archive
+        paths = [directory / f"record-{i}" for i in range(count)]
+        for i, path in enumerate(paths):
+            with path.open("wb") as record:
+                record.truncate(size)
+            os.utime(path, ns=(0, 1700000000000000000 + i))
+        return paths
+
+    def prune(self, *args, archive=None):
+        return subprocess.run([self.helper, *args, archive or self.archive],
+                              capture_output=True, text=True)
+
+    def assert_pruned(self, *args):
+        result = self.prune(*args)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+    def test_file_count_and_oldest_first(self):
+        paths = self.write_records(66, 1024)
+        self.assert_pruned()
+        self.assertEqual(set(self.archive.iterdir()), set(paths[2:]))
+
+    def test_total_size_includes_nested_records(self):
+        nested = self.archive / "nested"
+        nested.mkdir()
+        paths = self.write_records(5, 4 * 1024 * 1024, nested)
+        self.assert_pruned()
+        self.assertEqual(set(nested.iterdir()), set(paths[1:]))
+
+    def test_prepare_only_reserves_file_headroom_when_records_are_pending(self):
+        paths = self.write_records(64, 1024)
+        self.assert_pruned("--prepare", self.source)
+        self.assertEqual(set(self.archive.iterdir()), set(paths))
+        (self.source / "pending").touch()
+        self.assert_pruned("--prepare", self.source)
+        self.assertEqual(set(self.archive.iterdir()), set(paths[16:]))
+        self.assertTrue((self.source / "pending").exists())
+
+    def test_prepare_reserves_byte_headroom(self):
+        paths = self.write_records(4, 4 * 1024 * 1024)
+        (self.source / "pending").touch()
+        self.assert_pruned("--prepare", self.source)
+        self.assertEqual(set(self.archive.iterdir()), set(paths[1:]))
+
+    def test_empty_archive_and_symlinks(self):
+        self.assert_pruned()
+        target = self.root / "outside"
+        target.write_text("keep")
+        link = self.archive / "link"
+        link.symlink_to(target)
+        self.assert_pruned()
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(target.read_text(), "keep")
+        archive_link = self.root / "archive-link"
+        archive_link.symlink_to(self.archive, target_is_directory=True)
+        result = self.prune(archive=archive_link)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(str(archive_link), result.stderr)
+
+    def test_reports_invalid_pending_source_without_pruning(self):
+        paths = self.write_records(66, 1024)
+        result = self.prune("--prepare", paths[0])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(str(paths[0]), result.stderr)
+        self.assertEqual(set(self.archive.iterdir()), set(paths))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
