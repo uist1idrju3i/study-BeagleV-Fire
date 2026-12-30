@@ -33,51 +33,51 @@
 ### 図 01 基板全体
 
 ![基板全体](01-hardware-block.drawio.svg)
-+
+
 ### 図 02 電源ツリー
 
 ![電源ツリー](02-power-tree.drawio.svg)
-+
+
 ### 図 03 クロック・リセット分配
 
 ![クロック・リセット分配](03-clock-reset-distribution.drawio.svg)
-+
+
 ### 図 04 起動と DDR の予約
 
 ![起動と DDR の予約](04-boot-chain-memory-map.drawio.svg)
-+
+
 ### 図 05 eMMC の区画と RAUC 更新
 
 ![eMMC の区画と RAUC 更新](05-storage-ab-rauc-layout.drawio.svg)
-+
+
 ### 図 06 RT の CPU・IRQ 配置と cgroup
 
 ![RT の CPU・IRQ 配置と cgroup](06-rt-cpu-irq-resource-isolation.drawio.svg)
-+
+
 ### 図 07 ネットワークと AppArmor
 
 ![ネットワークと AppArmor](07-network-security-apparmor.drawio.svg)
-+
+
 ### 図 08 Cape P8 全ピン
 
 ![Cape P8 全ピン](08-cape-p8.drawio.svg)
-+
+
 ### 図 09 Cape P9 全ピン
 
 ![Cape P9 全ピン](09-cape-p9.drawio.svg)
-+
+
 ### 図 10 Gateware と復旧
 
 ![ゲートウェアと復旧](10-gateware-recovery.drawio.svg)
-+
+
 ### 図 11 信号とバスの配線
 
 ![信号とバスの配線](11-signal-bus-routing.drawio.svg)
-+
+
 ### 図 12 SPI NOR と Auto Update
 
 ![SPI NOR と Auto Update](12-spi-nor-autoupdate-layout.drawio.svg)
-+
+
 ### 図 13 不揮発性メモリ
 
 ![不揮発性メモリ](13-nonvolatile-memory-map.drawio.svg)
