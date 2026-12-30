@@ -1,6 +1,9 @@
 {
   "repo_notes": [
     {
+      "content": "【PolarFire SoC Auto Update】\n基準文書は docs/spi-nor-auto-update.md、図は docs/diagrams/12-spi-nor-autoupdate-layout.drawio.svg、docs/diagrams/13-nonvolatile-memory-map.drawio.svg、docs/diagrams/14-autoupdate-sequence.drawio.svg。SPI NOR へのアップロード、System Controller による FPGA/eNVM の更新と条件付きの Golden 復旧、eMMC 上の RAUC A/B を区別する。空のデバイスの電源投入と、設定済みデバイスの System Service 経路を分ける。RT の Kconfig は有効だが、実機の Libero/HSS 設定と Golden の有無、更新・復旧の成否は未確認。"
+    },
+    {
       "content": "【RT 製品の圧縮形式と eMMC 初期書込み】\n固定版 SDK とは別に、RT 製品の dev、release、SGL ではルート SquashFS と外部 initramfs に LZ4 を使う。bv-storage.cfg で SquashFS と外部 initramfs の圧縮形式を LZ4 に絞り、それ以外の展開器を明示的に無効にする。Btrfs と zram の Zstd は維持する。正本は docs/kernel-configuration.md と docs/storage-rauc.md。古い設定抜粋より正本を優先する。bv-emmc-provision の検査と破壊的な書込みは区別し、既定は書込みなし、--erase を指定したときだけ書き込むと説明する。"
     },
     {

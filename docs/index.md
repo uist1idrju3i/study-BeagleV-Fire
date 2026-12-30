@@ -51,6 +51,7 @@ FPGA ファブリックと MSS（Microprocessor Subsystem）のピン割り当�
 | [RT の CPU 配置と sysctl](rt-and-sysctl.md) | CPU と IRQ の割当て、カーネルの実行時設定。 |
 | [systemd のサービス別設定](systemd-units.md) | unit と drop-in の設定値、資源上限、隔離、再起動条件。 |
 | [eMMC 初期書込みと RAUC 更新](storage-rauc.md) | 10 区画、更新と切戻し、ログと保守。 |
+| [PolarFire SoC の SPI NOR Auto Update](spi-nor-auto-update.md) | FPGA・HSS の更新、SPI NOR の配置、Golden による復旧条件。 |
 | [ネットワークとアクセス制御](network-and-security.md) | IPv4・IPv6、SSH、DNS、時刻同期、AppArmor。 |
 | [CI と検証範囲](verification-and-ci.md) | 既存の検査、ホストと実機で切り分ける項目。 |
 | [QEMU と実機の段階検証](next-stage-qualification.md) | 合格条件、採取するログ、試験の中止条件。 |
