@@ -46,7 +46,7 @@ def build_slot(squashfs, fit, destination):
         with verity.open("wb") as stream:
             stream.truncate(HASH_SIZE)
         options = [
-            "--hash=sha256", f"--data-block-size={BLOCK_SIZE}", f"--hash-block-size={BLOCK_SIZE}",
+            "--hash=md5", f"--data-block-size={BLOCK_SIZE}", f"--hash-block-size={BLOCK_SIZE}",
             f"--fec-device={root}", f"--fec-offset={fec_offset}", "--fec-roots=24",
         ]
         env = {**os.environ, "LC_ALL": "C"}
@@ -56,7 +56,7 @@ def build_slot(squashfs, fit, destination):
         )
         if root.stat().st_size > ROOT_SIZE or verity.stat().st_size != HASH_SIZE:
             raise ValueError("SquashFS, FEC or verity tree exceeds its slot")
-        digest = re.search(r"^Root hash:\s+([0-9a-f]{64})$", formatted, re.MULTILINE)
+        digest = re.search(r"^Root hash:\s+([0-9a-f]{32})$", formatted, re.MULTILINE)
         if not digest:
             raise ValueError("Invalid verity root hash")
         digest = digest[1]

@@ -61,7 +61,7 @@ parse_slot_args() {
     case $digest in
         ''|*[!0123456789abcdef]*) fail "invalid root hash" ;;
     esac
-    [ "${#digest}" -eq 64 ] || fail "invalid root hash"
+    [ "${#digest}" -eq 32 ] || fail "invalid root hash"
     if ! valid_partuuid "$root" || ! valid_partuuid "$hash"; then
         fail "invalid partition UUID"
     fi

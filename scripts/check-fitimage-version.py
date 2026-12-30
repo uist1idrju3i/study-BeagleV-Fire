@@ -15,7 +15,7 @@ KERNEL_RECIPE = PRODUCT_RECIPE.with_name("linux-mchp_%.bbappend")
 KERNEL_COMPRESSION = {"FIT_KERNEL_COMP_ALG": "lz4", "FIT_KERNEL_COMP_ALG_EXTENSION": ".lz4"}
 INITRAMFS = {"INITRAMFS_IMAGE": "beaglev-verity-initramfs",
              "FIT_SUPPORTED_INITRAMFS_FSTYPES": "cpio.lz4",
-             "FIT_HASH_ALG": "sha256"}
+             "FIT_HASH_ALG": "crc32"}
 
 
 def require(condition, error):

@@ -75,7 +75,7 @@ class FitVersionTest(unittest.TestCase):
         valid = common + (
             f'PKGV="{ABI}"\nKERNEL_ARTIFACT_NAME="{ABI}-beaglev-fire"\nKERNEL_FIT_NAME="{ABI}-beaglev-fire"\n'
             'INITRAMFS_IMAGE="beaglev-verity-initramfs"\nFIT_SUPPORTED_INITRAMFS_FSTYPES="cpio.lz4"\n'
-            'FIT_HASH_ALG="sha256"\n'
+            'FIT_HASH_ALG="crc32"\n'
             '\npython do_compile () {\n    pass\n}\n'
         )
         args = ("--kernel-env", kernel, "--fitimage-env", fit)
