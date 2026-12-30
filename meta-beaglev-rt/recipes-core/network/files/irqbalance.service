@@ -7,11 +7,13 @@ ExecStart=@SBINDIR@/irqbalance --foreground --policyscript=@LIBEXECDIR@/bv-ether
 Restart=on-failure
 RestartSec=5s
 RuntimeDirectory=irqbalance
+RuntimeDirectoryMode=0700
 NoNewPrivileges=yes
 PrivateDevices=yes
 PrivateTmp=yes
 ProtectHome=yes
 ProtectSystem=strict
+ProtectKernelModules=yes
 ReadOnlyPaths=/sys /proc/sys
 ReadWritePaths=/proc/irq
 RestrictAddressFamilies=AF_UNIX

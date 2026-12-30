@@ -7,3 +7,6 @@ After=apparmor.service
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=@BASE_SBINDIR@/apparmor_parser --replace --skip-cache @DATADIR@/beaglev-network/bv-network-drops.apparmor
+ProtectSystem=strict
+ReadOnlyPaths=/sys
+ReadWritePaths=/sys/kernel/security
