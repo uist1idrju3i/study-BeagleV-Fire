@@ -50,10 +50,19 @@ class BuildHardeningTest(unittest.TestCase):
                 env.write_text(contents.replace(flag, ""))
                 result = self.check("--env", env)
                 self.assertEqual(result.returncode, 0, result.stderr)
+                result = self.check("--recipe-env", recipe, env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"{recipe} compiler flags passed", result.stdout)
                 env.write_text(contents)
                 result = self.check("--env", env)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(f"excluded flag {flag} is enabled", result.stderr)
+        for identity, found in (("", "no PN"), ('PN="glibc"\n', "glibc")):
+            with self.subTest(identity=identity):
+                env.write_text(identity + expected)
+                result = self.check("--recipe-env", "acl", env)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"expected recipe acl, found {found}", result.stderr)
         for recipe in ("apparmor", "e2fsprogs", "mmc-utils"):
             with self.subTest(recipe=recipe):
                 contents = expected + f'PN="{recipe}"\n'

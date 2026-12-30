@@ -65,13 +65,15 @@ def require_flags(path, actual, required, forbidden=()):
             raise ValueError(f"{path}: excluded flag {flag} is enabled")
 
 
-def audit_flags(path, *, resolved=False):
+def audit_flags(path, *, resolved=False, expected_recipe=None):
     config = path.read_text()
     settings = assignments(config)
     if resolved:
         if settings.get("MACHINE") != "beaglev-fire":
             raise ValueError(f"{path}: expected a BeagleV-Fire target environment")
         recipe = settings.get("PN", "")
+        if expected_recipe is not None and recipe != expected_recipe:
+            raise ValueError(f"{path}: expected recipe {expected_recipe}, found {recipe or 'no PN'}")
         exclusions = REMOVALS.get(recipe, {})
         security = tuple(flag for flag in (FORTIFY, STACK_CLASH)
                          if recipe not in {"glibc", "glibc-testsuite", "gcc-runtime", "grub", "grub-efi"}
@@ -181,6 +183,8 @@ def audit_elf(rootfs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--env", type=Path, help="bitbake -e output for a BeagleV-Fire target C recipe")
+    parser.add_argument("--recipe-env", action="append", nargs=2, default=[], metavar=("RECIPE", "PATH"),
+                        help="audit bitbake -e output and check its recipe identity; may be repeated")
     parser.add_argument("--kconfig", type=Path, help="resolved kernel .config")
     parser.add_argument("--elf-dir", type=Path, help="unpacked target rootfs for ELF checks")
     args = parser.parse_args()
@@ -197,6 +201,9 @@ def main():
         if args.env:
             audit_flags(args.env, resolved=True)
             print("Build environment: BeagleV-Fire target compiler flags passed")
+        for recipe, path in args.recipe_env:
+            audit_flags(Path(path), resolved=True, expected_recipe=recipe)
+            print(f"Build environment: {recipe} compiler flags passed")
         if args.kconfig:
             audit_kconfig(args.kconfig, expected, resolved=True)
             print("Resolved Kconfig: BeagleV-Fire kernel hardening passed")
