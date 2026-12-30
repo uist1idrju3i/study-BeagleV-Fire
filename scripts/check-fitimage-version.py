@@ -37,8 +37,7 @@ def check_recipe():
 
 def check_env(kernel_path, fit_path, strict):
     kernel = assignments(kernel_path.read_text())
-    fit_text = fit_path.read_text()
-    fit = assignments(fit_text)
+    fit = assignments(fit_path.read_text())
     require(kernel.get("MACHINE") == fit.get("MACHINE") == "beaglev-fire",
             "kernel and FIT must both target MACHINE=beaglev-fire")
     require(kernel.get("DISTRO") and kernel["DISTRO"] == fit.get("DISTRO"),
@@ -46,7 +45,6 @@ def check_env(kernel_path, fit_path, strict):
     require(fit.get("KERNEL_PACKAGE_NAME") and
             fit["KERNEL_PACKAGE_NAME"] == kernel.get("KERNEL_PACKAGE_NAME"),
             "kernel and FIT must have matching KERNEL_PACKAGE_NAME")
-    require("virtual/kernel:do_packagedata" in fit_text, "FIT must depend on kernel packagedata")
     for name, value in INITRAMFS.items():
         require(fit.get(name) == value, f"FIT {name} must be {value}")
 

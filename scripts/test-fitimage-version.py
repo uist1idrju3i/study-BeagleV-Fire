@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -51,6 +52,14 @@ class FitVersionTest(unittest.TestCase):
     def run_checker(self, *arguments):
         return subprocess.run([sys.executable, CHECKER, *arguments], capture_output=True, text=True)
 
+    def test_missing_packagedata_dependency_fails_static_check(self):
+        checker = runpy.run_path(str(CHECKER))["check_recipe"]
+        recipe = self.root / RECIPE.name
+        recipe.write_text(RECIPE.read_text().replace("virtual/kernel:do_packagedata", "virtual/kernel:do_deploy"))
+        checker.__globals__["FIT_RECIPE"] = recipe
+        with self.assertRaisesRegex(ValueError, r"do_compile\[depends\].*virtual/kernel:do_packagedata"):
+            checker()
+
     def test_static_and_strict_env_checks(self):
         self.assertEqual(self.run_checker().returncode, 0)
         self.assertNotEqual(self.run_checker("--require-version").returncode, 0)
@@ -60,7 +69,7 @@ class FitVersionTest(unittest.TestCase):
         valid = common + (
             f'PKGV="{ABI}"\nKERNEL_ARTIFACT_NAME="{ABI}-beaglev-fire"\nKERNEL_FIT_NAME="{ABI}-beaglev-fire"\n'
             'INITRAMFS_IMAGE="beaglev-verity-initramfs"\nFIT_SUPPORTED_INITRAMFS_FSTYPES="cpio.zst"\n'
-            'do_compile[depends] += "virtual/kernel:do_packagedata"\n'
+            '\npython do_compile () {\n    pass\n}\n'
         )
         args = ("--kernel-env", kernel, "--fitimage-env", fit)
         fit.write_text(valid)
@@ -70,7 +79,6 @@ class FitVersionTest(unittest.TestCase):
             (f'PKGV="{ABI}"', 'PKGV="None"', "PKGV is missing"),
             (f'PKGV="{ABI}"', 'PKGV="6.18.55"', "does not match kernel ABI"),
             ('"cpio.zst"', '"cpio.gz"', "must be cpio.zst"),
-            ("virtual/kernel:do_packagedata", "virtual/kernel:do_deploy", "must depend on kernel packagedata"),
             (f'KERNEL_FIT_NAME="{ABI}', 'KERNEL_FIT_NAME="unversioned', "does not contain PKGV"),
         ):
             with self.subTest(error=error):
