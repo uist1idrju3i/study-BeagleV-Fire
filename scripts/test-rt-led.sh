@@ -5,6 +5,24 @@ root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
+if [ "${1:-}" = "--real-libs" ] && [ "$#" -eq 1 ]; then
+    pkg-config --atleast-version=2.0 libgpiod
+    pkg-config --max-version=2.99 libgpiod
+    cflags=$(pkg-config --cflags libgpiod libsystemd)
+    libs=$(pkg-config --libs libgpiod libsystemd)
+    # shellcheck disable=SC2086
+    gcc -std=c11 -O2 -Wall -Wextra -Werror -pthread $cflags \
+        "$root/meta-beaglev-rt/recipes-core/rt-led/files/beaglev-rt-led.c" \
+        $libs -o "$work/beaglev-rt-led"
+    printf 'RT LED: linked with libgpiod %s and libsystemd %s\n' \
+        "$(pkg-config --modversion libgpiod)" "$(pkg-config --modversion libsystemd)"
+    exit 0
+fi
+if [ "$#" -ne 0 ]; then
+    printf 'Usage: %s [--real-libs]\n' "$0" >&2
+    exit 2
+fi
+
 gcc -std=c11 -O2 -Wall -Wextra -Werror -pthread -I "$root/scripts/rt-led-shim" \
     "$root/meta-beaglev-rt/recipes-core/rt-led/files/beaglev-rt-led.c" \
     "$root/scripts/rt-led-test-shim.c" \

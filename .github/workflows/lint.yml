@@ -78,6 +78,7 @@ jobs:
       - name: Run ShellCheck
         run: |
           "$HOME/.cache/ci-tools/shellcheck-v0.12.0/shellcheck" scripts/kas-container scripts/test-rt-led.sh scripts/bv-emmc-provision \
+            scripts/test-network-syntax.sh scripts/check-product-build.sh \
             meta-beaglev-rt/recipes-core/network/files/bv-ethernet-irq \
             meta-beaglev-rt/recipes-core/network/files/bv-network-drops \
             meta-beaglev-rt/recipes-core/storage/files/bv-zram \
@@ -98,6 +99,40 @@ jobs:
       - name: Test RT LED demo
         run: scripts/test-rt-led.sh
 
+      - name: Install host syntax and link test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libsystemd-dev nftables openssh-server pkg-config
+
+      - name: Check firewall and SSH syntax
+        run: scripts/test-network-syntax.sh
+
+      - name: Cache libgpiod source archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ci-tools/libgpiod-2.2.4.tar.xz
+          key: libgpiod-2.2.4-13207176b0eb9b3e
+
+      - name: Link RT LED demo against libgpiod and libsystemd
+        run: |
+          archive="$HOME/.cache/ci-tools/libgpiod-2.2.4.tar.xz"
+          if [ ! -f "$archive" ]; then
+            mkdir -p "$(dirname "$archive")"
+            curl --fail --silent --show-error --location --retry 3 \
+              https://www.kernel.org/pub/software/libs/libgpiod/libgpiod-2.2.4.tar.xz -o "$archive"
+          fi
+          printf '%s  %s\n' 13207176b0eb9b3e0f02552d5f49f5a6a449343ce47416158bb484d9d3019592 "$archive" \
+            | sha256sum --check
+          work="$(mktemp -d "$RUNNER_TEMP/libgpiod.XXXXXXXX")"
+          tar -xf "$archive" -C "$work"
+          (
+            cd "$work/libgpiod-2.2.4"
+            ./configure --prefix="$work/install" --disable-tools --disable-bindings-cxx
+            make -j "$(nproc)"
+            make install
+          )
+          PKG_CONFIG_PATH="$work/install/lib/pkgconfig" scripts/test-rt-led.sh --real-libs
+
       - name: Check FIT version and build hardening
         run: |
           python3 scripts/check-fitimage-version.py
@@ -105,6 +140,7 @@ jobs:
           python3 scripts/check-build-hardening.py
           python3 scripts/test-build-hardening.py
           python3 scripts/check-package-policy.py
+          python3 scripts/test-image-packages.py
 
       - name: Test QEMU boot log checks
         run: python3 scripts/test-qemu-boot-log.py
@@ -112,9 +148,34 @@ jobs:
       - name: Check storage layout and provisioning
         run: |
           python3 scripts/check-storage-layout.py
+          python3 scripts/test-storage-layout.py
           python3 scripts/check-rauc-env-copies.py --help >/dev/null
           python3 scripts/test-emmc-provision.py
           python3 scripts/test-rauc-env-copies.py
+
+  product:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install BitBake analysis dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential chrpath cpio diffstat file gawk git locales \
+            python3-venv rpcsvc-proto wget xz-utils zstd
+          sudo locale-gen en_US.UTF-8
+          python3 -m venv "$RUNNER_TEMP/kas-venv"
+          "$RUNNER_TEMP/kas-venv/bin/python" -m pip install 'kas==5.5'
+
+      - name: Audit dev and release with BitBake
+        run: |
+          export PATH="$RUNNER_TEMP/kas-venv/bin:$PATH"
+          scripts/check-product-build.sh
 
   kas-locks:
     runs-on: ubuntu-26.04

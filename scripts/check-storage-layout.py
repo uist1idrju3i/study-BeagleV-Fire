@@ -3,6 +3,7 @@
 import argparse
 from configparser import ConfigParser
 from pathlib import Path
+import re
 import shlex
 import sys
 
@@ -159,12 +160,32 @@ def check():
              int(offset, 0) + int(size, 0) <= 4 * MIB, "U-Boot env offset/size mismatch")
 
 
+def check_image_env(path):
+    settings = dict(re.findall(r'^(?:export )?([\w:-]+)="([^"\n]*)"$', path.read_text(), re.MULTILINE))
+    need(settings.get("MACHINE") == "beaglev-fire" and
+         settings.get("PN") in {"beaglev-rt-image-dev", "beaglev-rt-image"},
+         "expected a BeagleV-Fire RT image environment")
+    need(settings.get("WKS_FILE") == "beaglev-fire-emmc-ab.wks.in", "unexpected effective Wic layout")
+    for name, required in (
+        ("IMAGE_FSTYPES", {"squashfs-zst", "wic", "wic.bmap"}),
+        ("IMAGE_BOOT_FILES", {"bv-ab-boot.scr;boot.scr"}),
+        ("WKS_FILE_DEPENDS", {"btrfs-tools-native"}),
+        ("WIC_CREATE_EXTRA_ARGS", {"--no-fstab-update"}),
+        ("IMAGE_FEATURES", {"read-only-rootfs"}),
+    ):
+        need(required <= set(settings.get(name, "").split()), f"{name}: missing {', '.join(sorted(required))}")
+    print("Storage layout: resolved RT image formats and Wic settings passed")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--image", type=Path, help="also validate a generated uncompressed Wic image")
+    parser.add_argument("--image-env", type=Path, help="also validate a BitBake RT image environment")
     args = parser.parse_args()
     try:
         check()
+        if args.image_env:
+            check_image_env(args.image_env)
         if args.image:
             layout(read_gpt(str(args.image.resolve())), args.image.stat().st_size)
             print("Storage layout: generated Wic GPT verified")
