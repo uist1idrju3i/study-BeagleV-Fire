@@ -216,7 +216,7 @@ class ZramTest(unittest.TestCase):
 class VerityInitTest(unittest.TestCase):
     root_uuid = "4B7F3BFA-5D2C-40F2-8140-EB76BCC0E478"
     hash_uuid = "ec6f3b25-133d-488f-80cc-1ba741ceb5ce"
-    digest = "a" * 64
+    digest = "a" * 32
 
     def parse_slot(self, *args):
         script = (CORE / "storage/files/bv-verity-init").read_text()
