@@ -5,6 +5,8 @@ BV_RAUC_KEYRING_URI[doc] = "file:// URI of the product's public RAUC CA PEM name
 
 inherit systemd
 
+DEPENDS += "openssl-native"
+
 RDEPENDS:${PN} += "ca-certificates beaglev-rt-storage coreutils libdevmapper util-linux-findmnt"
 SYSTEMD_SERVICE:${PN} = "bv-rauc-mark-good.service"
 FILES:${PN} += "${sysconfdir}/fw_env.config ${systemd_system_unitdir}/rauc.service.d ${libexecdir}/bv-rauc-mark-good"
@@ -16,6 +18,9 @@ do_install() {
     if grep -q '^-----BEGIN .*PRIVATE KEY-----' "${UNPACKDIR}/keyring.pem"; then
         bbfatal "Never include a private key in the RAUC keyring"
     fi
+    LC_ALL=C openssl x509 -in "${UNPACKDIR}/keyring.pem" -noout -text |
+        grep -Eq '^[[:space:]]*Public Key Algorithm: ML-DSA-87$' ||
+        bbfatal "The RAUC CA must use an ML-DSA-87 certificate"
     install -d "${D}${nonarch_libdir}/rauc" "${D}${sysconfdir}/rauc" "${D}${systemd_system_unitdir}/rauc.service.d"
     sed 's|@COMPATIBLE@|${BV_RAUC_COMPATIBLE}|g' "${UNPACKDIR}/system.conf"         > "${D}${nonarch_libdir}/rauc/system.conf"
     install -m 0644 "${UNPACKDIR}/keyring.pem" "${D}${sysconfdir}/rauc/keyring.pem"

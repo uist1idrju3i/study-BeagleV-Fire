@@ -8,6 +8,8 @@ A/B で共有する `/data` は Btrfs です。新規イメージでは xxhash �
 
 ## ビルドと署名
 
+RAUC の CA と署名鍵には ML-DSA-87、バンドルの CMS ダイジェストには SHA-512 を使います。鍵の生成には OpenSSL 3.5 以降が必要です。手順は [共通鍵の作成](../key/README.md) を参照してください。
+
 このリポジトリは学習用のため、RAUC の root CA・署名鍵・SSH 公開鍵を開発版・リリース版・SGL 版で共用します。署名鍵は Git や対象イメージに含めません。ビルドに使うローカルディレクトリには、公開 CA の `keyring.pem`、署名証明書の `signer.cert.pem`、署名用の `signer.key.pem` と、次の `bv-local.conf` を用意します。
 
 ```bitbake
