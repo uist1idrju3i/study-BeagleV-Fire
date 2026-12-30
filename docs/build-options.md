@@ -243,6 +243,8 @@ RT LED の比較パッケージは dev、release、sgl に共通です。標準 
 | 依存と環境 | Yocto の Cargo クラスの `--frozen` は `--locked` と `--offline` を兼ねる。`CARGO_NET_OFFLINE=true` と `CARGO_INCREMENTAL=0` を指定し、追加フラグとコンパイララッパーの環境変数は解除する。 | Cargo を使わず、チェックサムを固定したツールとターゲットライブラリから作る。 |
 | 静的検査 | Clippy で `dbg_macro`、`redundant_clone`、`unwrap_used`、`expect_used` を拒否する。 | タイミングの計算は Rust 単体試験で検査する。 |
 
+共有 Wasm は Rust でコンパイルしたあと、Binaryen 133 の `wasm-opt --mvp-features -O4 --strip-debug` で最適化します。拡張命令は有効にしません。Linux の x86-64 と AArch64 用の Binaryen は、それぞれアーカイブの SHA-256 を固定します。製品には最適化した Wasm だけを収録します。
+
 C の fortify、スタックカナリア、スタック衝突対策、分岐の二重化、レジスタの消去には、同等の安定版 Rust オプションがありません。`-Z stack-protector` などの nightly オプションや、内部 LLVM オプションでの代用は行いません。初期化と参照の検査は Rust の規則に従い、FFI は別途検査します。
 
 #### Wasm ターゲットの比較
