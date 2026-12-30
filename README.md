@@ -31,16 +31,6 @@ BeagleV-Fire（Rev A）は Microchip PolarFire SoC `MPFS025T-FCVG484E` を搭載
 | Linux カーネル | `linux-mchp` 6.18.54 + `CONFIG_PREEMPT_RT=y` | Linux 6.12 以降で RISC-V の `PREEMPT_RT` はメインライン化済み |
 | ブート構成 | HSS -> U-Boot（2026.07-mchp） -> FIT Image | 標準イメージは BSP の Wic、RT イメージは [eMMC A/B 構成](docs/storage-rauc.md) |
 
-## 開発計画
-
-| フェーズ | 内容 |
-|---|---|
-| フェーズ 0 | 公式仕様の調査、`README.md` と `docs/` トップページの整備 |
-| フェーズ 1 | `kas` による `beaglev-fire` 標準イメージのビルド基盤と静的検査 CI の構築 |
-| フェーズ 2 | `CONFIG_PREEMPT_RT=y` カーネルフラグメントと `rt-tests` を含む RT イメージの構築 |
-| フェーズ 3 | 実機での `cyclictest` 遅延測定と CPU 分離・IRQ チューニングの記録 |
-| フェーズ 4 | eMMC A/B・dm-verity・RAUC オンライン／オフライン更新と初期書込み |
-
 ## ドキュメントと出典
 
 ドキュメント本体は [GitHub Pages トップページ（`docs/index.md`）](docs/index.md) から参照します。仕様の出典は [BeagleV-Fire 公式ドキュメント](https://docs.beagleboard.org/boards/beaglev/fire/index.html)、[OpenBeagle ハードウェア設計リポジトリ](https://git.beagleboard.org/beaglev-fire/beaglev-fire)、[Microchip Yocto Project BSP（`linux4microchip/meta-mchp`）](https://github.com/linux4microchip/meta-mchp) です。

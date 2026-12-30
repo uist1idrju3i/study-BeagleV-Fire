@@ -1,6 +1,8 @@
 # RT の CPU 配置と sysctl
 
-一般処理は CPU 0–2、保守は CPU 0–1、Ethernet の MAC IRQ は CPU 2、RT LED の作業スレッドは CPU 3 に置きます。[CPU と IRQ の図](diagrams/06-rt-cpu-irq-resource-isolation.drawio.svg)に経路を示します。設定だけでは遅延の上限を保証しません。
+一般処理は CPU 0–2、保守は CPU 0–1、Ethernet の MAC IRQ は CPU 2、RT LED の作業スレッドは CPU 3 に置きます。設定だけでは遅延の上限を保証しません。
+
+![RT の CPU・IRQ 配置と cgroup](diagrams/06-rt-cpu-irq-resource-isolation.drawio.svg)
 
 `beaglev-rt-config.bb` が以下の設定を配布します。キーの前のハイフンは書き込みエラーを致命的に扱わない指定です。`all`、`default` と個別インターフェースの値の関係はキーごとに異なります。
 

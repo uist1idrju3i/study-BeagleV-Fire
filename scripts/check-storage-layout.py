@@ -19,7 +19,8 @@ def check_kernel_compression(kernel):
                    "ZRAM_BACKEND_ZSTD", "ZRAM_DEF_COMP_ZSTD"):
         need(f"CONFIG_{symbol}=y" in kernel and f"# CONFIG_{symbol} is not set" not in kernel,
              f"CONFIG_{symbol} must be enabled")
-    for symbol in ("SQUASHFS_ZSTD", "RD_GZIP", "RD_ZSTD"):
+    for symbol in ("SQUASHFS_ZLIB", "SQUASHFS_LZO", "SQUASHFS_XZ", "SQUASHFS_ZSTD",
+                   "RD_GZIP", "RD_BZIP2", "RD_LZMA", "RD_XZ", "RD_LZO", "RD_ZSTD"):
         need(f"# CONFIG_{symbol} is not set" in kernel and
              not any(line.startswith(f"CONFIG_{symbol}=") for line in kernel),
              f"CONFIG_{symbol} must be explicitly disabled")

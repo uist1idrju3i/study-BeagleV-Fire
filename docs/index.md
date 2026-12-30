@@ -23,6 +23,8 @@ BeagleV-Fire は 4 コアの RV64GC アプリケーションプロセッサ、1 
 
 > **ハードウェア上の注意**: P8 / P9 ヘッダの信号電圧は 3.3 V です。5 V 信号の接続や、ボード未通電時の I/O ピンへの電圧印加は SoC を破損させます。
 
+![基板全体](diagrams/01-hardware-block.drawio.svg)
+
 ## ソフトウェア構成と起動の流れ
 
 Microchip 公式の `meta-mchp`（`linux4microchip-2026.10.1`）が提供する `MACHINE = "beaglev-fire"` を出発点とします。

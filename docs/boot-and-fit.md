@@ -1,6 +1,8 @@
 # 起動引数と FIT
 
-HSS は eNVM の初期ファームウェアです。eMMC の `bv-hss` にある payload が次段の U-Boot を渡し、U-Boot が FIT と initramfs を読みます。[起動と DDR の図](diagrams/04-boot-chain-memory-map.drawio.svg)と[区画と更新の図](diagrams/05-storage-ab-rauc-layout.drawio.svg)も参照してください。
+HSS は eNVM の初期ファームウェアです。eMMC の `bv-hss` にある payload が次段の U-Boot を渡し、U-Boot が FIT と initramfs を読みます。eMMC の詳細は[区画と更新の説明](storage-rauc.md#emmc-の区画)を参照してください。
+
+![起動と DDR の予約](diagrams/04-boot-chain-memory-map.drawio.svg)
 
 ## U-Boot のコンパイラ設定
 

@@ -1,7 +1,7 @@
 {
   "repo_notes": [
     {
-      "content": "【RT 製品の圧縮形式と eMMC 初期書込み】\n固定版 SDK とは別に、RT 製品の dev、release、SGL ではルート SquashFS と外部 initramfs に LZ4 を使う。bv-storage.cfg では CONFIG_SQUASHFS_ZSTD、CONFIG_RD_GZIP、CONFIG_RD_ZSTD を無効にする。Btrfs と zram の Zstd は維持する。正本は docs/kernel-configuration.md と docs/storage-rauc.md。古い設定抜粋より正本を優先する。bv-emmc-provision の検査と破壊的な書込みは区別し、既定は書込みなし、--erase を指定したときだけ書き込むと説明する。"
+      "content": "【RT 製品の圧縮形式と eMMC 初期書込み】\n固定版 SDK とは別に、RT 製品の dev、release、SGL ではルート SquashFS と外部 initramfs に LZ4 を使う。bv-storage.cfg で SquashFS と外部 initramfs の圧縮形式を LZ4 に絞り、それ以外の展開器を明示的に無効にする。Btrfs と zram の Zstd は維持する。正本は docs/kernel-configuration.md と docs/storage-rauc.md。古い設定抜粋より正本を優先する。bv-emmc-provision の検査と破壊的な書込みは区別し、既定は書込みなし、--erase を指定したときだけ書き込むと説明する。"
     },
     {
       "content": "【RT 製品のカーネルと U-Boot のコンパイラ設定】\n適用範囲は dev、release、SGL。標準 SDK は製品レイヤーを読み込まない。カーネルは bv-hardening.cfg の CONFIG_INIT_STACK_ALL_ZERO=y と CONFIG_ZERO_CALL_USED_REGS=y を使う。U-Boot は meta-beaglev-rt/recipes-bsp/u-boot/u-boot-mchp_%.bbappend の EXTRA_OEMAKE で六つのコンパイラオプションを KCFLAGS に渡す。CFR は対象のユーザー空間レシピのみで適用し、glibc、カーネル、U-Boot は対象外。各オプションの適用先、見送り理由、CFR の導入難易度は docs/build-options.md、Kconfig は docs/kernel-configuration.md、起動設定との区別は docs/boot-and-fit.md を確認する。クロスビルド結果と実機起動の確認は分ける。"

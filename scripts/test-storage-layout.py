@@ -18,7 +18,8 @@ class StorageLayoutTest(unittest.TestCase):
         check = checker["check_kernel_compression"]
         config = fragment.read_text().splitlines()
         check(config)
-        for symbol in ("SQUASHFS_ZSTD", "RD_GZIP", "RD_ZSTD"):
+        for symbol in ("SQUASHFS_ZLIB", "SQUASHFS_LZO", "SQUASHFS_XZ", "SQUASHFS_ZSTD",
+                       "RD_GZIP", "RD_BZIP2", "RD_LZMA", "RD_XZ", "RD_LZO", "RD_ZSTD"):
             unset = f"# CONFIG_{symbol} is not set"
             for invalid in ([line for line in config if line != unset], config + [f"CONFIG_{symbol}=y"]):
                 with self.subTest(symbol=symbol, invalid=invalid[-1]):

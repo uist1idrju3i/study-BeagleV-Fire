@@ -1,6 +1,8 @@
 # ネットワークとアクセス制御
 
-[通信とサービスの図](diagrams/07-network-security-apparmor.drawio.svg)は IPv4 と IPv6 の経路を示します。製品は DHCP とルーター広告を使いますが、ネットワークが通知する DNS、NTP、検索ドメインには切り替えません。
+製品は DHCP とルーター広告を使いますが、ネットワークが通知する DNS、NTP、検索ドメインには切り替えません。次の図は IPv4 と IPv6 の通信経路と、各サービスの保護境界を示します。
+
+![ネットワークと AppArmor](diagrams/07-network-security-apparmor.drawio.svg)
 
 ## インターフェースと名前解決
 

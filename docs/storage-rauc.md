@@ -53,7 +53,7 @@ sudo ./scripts/bv-emmc-provision --device /dev/mmcblk0 --image factory.wic --bma
 | 3. bmap と対象の照合 | bmap 自体と記録された Wic の各範囲を SHA-256 で照合し、未マップ範囲を求めます。`--cid` を指定した場合は eMMC の CID も照合します。チェックサムは配布元の認証ではありません。 |
 | 4. 書込み | bmaptool が飛ばす範囲を先にゼロで埋めてから、`bmaptool copy` でマップ済みの範囲を書き込みます。書込み先は最初に開いたデバイスを指すファイル記述子のパスです。 |
 | 5. GPT の再検査 | `sgdisk --move-second-header` でバックアップ GPT を実デバイスの末尾に移します。同期した後、ヘッダーと区画配列の CRC、全区画の配置、未割当て領域のサイズを確認します。 |
-| 6. 末尾の処理 | デバイスが使用中でないことを再確認し、GPT と区画を除いた、境界のそろった未割当て末尾だけを discard します。同期後にバックアップ GPT をもう一度検査します。 |
+| 6. 末尾の処理 | デバイスが使用中でないことを再確認し、GPT と区画を除いた、境界のそろった未割当て末尾だけを `blkdiscard` で解放します。これにより、eMMC コントローラーがウェアレベリングに使える空きブロックを確保しやすくなります。同期後にバックアップ GPT をもう一度検査します。 |
 
 検査やコマンドが失敗すると処理を打ち切ります。書込み開始後の失敗で元の内容に戻る仕組みはありません。
 
@@ -95,7 +95,9 @@ dm-verity は信頼済みのルートハッシュに対してルートファイ�
 
 ## eMMC の区画
 
-[Wic の設定](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/storage/wic/beaglev-fire-emmc-ab.wks.in)で指定した固定サイズです。[区画と更新の図](diagrams/05-storage-ab-rauc-layout.drawio.svg)と合わせて参照してください。
+[Wic の設定](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/storage/wic/beaglev-fire-emmc-ab.wks.in)で区画ごとの固定サイズを指定します。次の図は区画の配置と RAUC の更新経路を示します。
+
+![eMMC の区画と RAUC 更新](diagrams/05-storage-ab-rauc-layout.drawio.svg)
 
 | 番号 | GPT パーティション名 | 容量 | 内容 |
 |---|---|---:|---|

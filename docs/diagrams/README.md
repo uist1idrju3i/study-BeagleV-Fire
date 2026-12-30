@@ -4,7 +4,7 @@
 
 ## 設計の見方
 
-まず全体ブロック図で SoC と基板外の境界を確認します。次に電源の**供給経路**、クロックとリセットの**分配経路**、外部端子の**信号経路**を別図で追います。共有バスの分岐点と物理ピンの位置も区別します。
+全体ブロック図で SoC と基板外の境界を確認できます。電源の供給経路、クロックとリセットの分配経路、外部端子の信号経路はそれぞれ別図に示し、共有バスの分岐点と物理ピンの位置を区別しています。
 
 製品側では、起動側の試行と更新側の書き込みを別のフローにし、DDR と GPT の順序は帯で示します。CPU 番号は4本のレーンに分け、ネットワークではパケットが通る境界と、サービスに適用される AppArmor ポリシーの関係を分けます。通常の更新・eMMC 再展開・JTAG 復旧は同じフローではありません。
 
@@ -28,13 +28,67 @@
 | [12 SPI NOR と Auto Update](12-spi-nor-autoupdate-layout.drawio.svg) | 128 Mbit の区画帯、Golden と Upgrade の容量、FPGA／HSS の更新 | [Microchip SPI Directory][spi-directory]、[Auto Update][auto-update]、[Linux ドライバー][auto-driver]、[公式配布物][gate-package] |
 | [13 不揮発性メモリ](13-nonvolatile-memory-map.drawio.svg) | SoC 内部と基板上の媒体、各メモリの中身、起動・書き替え経路 | [MSS TRM][mss-trm]、[Fabric Guide][fabric-guide]、[Security Guide][security-guide]、[回路図][schematic] 7・8・16頁、[BOM][bom]、[固定 BSP DTS][dts] |
 
+## 図の一覧
+
+### 図 01 基板全体
+
+![基板全体](01-hardware-block.drawio.svg)
++
+### 図 02 電源ツリー
+
+![電源ツリー](02-power-tree.drawio.svg)
++
+### 図 03 クロック・リセット分配
+
+![クロック・リセット分配](03-clock-reset-distribution.drawio.svg)
++
+### 図 04 起動と DDR の予約
+
+![起動と DDR の予約](04-boot-chain-memory-map.drawio.svg)
++
+### 図 05 eMMC の区画と RAUC 更新
+
+![eMMC の区画と RAUC 更新](05-storage-ab-rauc-layout.drawio.svg)
++
+### 図 06 RT の CPU・IRQ 配置と cgroup
+
+![RT の CPU・IRQ 配置と cgroup](06-rt-cpu-irq-resource-isolation.drawio.svg)
++
+### 図 07 ネットワークと AppArmor
+
+![ネットワークと AppArmor](07-network-security-apparmor.drawio.svg)
++
+### 図 08 Cape P8 全ピン
+
+![Cape P8 全ピン](08-cape-p8.drawio.svg)
++
+### 図 09 Cape P9 全ピン
+
+![Cape P9 全ピン](09-cape-p9.drawio.svg)
++
+### 図 10 Gateware と復旧
+
+![ゲートウェアと復旧](10-gateware-recovery.drawio.svg)
++
+### 図 11 信号とバスの配線
+
+![信号とバスの配線](11-signal-bus-routing.drawio.svg)
++
+### 図 12 SPI NOR と Auto Update
+
+![SPI NOR と Auto Update](12-spi-nor-autoupdate-layout.drawio.svg)
++
+### 図 13 不揮発性メモリ
+
+![不揮発性メモリ](13-nonvolatile-memory-map.drawio.svg)
+
 ## 図 12 の容量計算
 
-- **物理容量:** Rev A の U4 は回路図と BOM に基づく 128 Mbit の SPI NOR（16 MiB＝16,777,216 B）。[固定 BSP の DTS][dts] は `jedec,spi-nor` を指定し、区画や容量を固定しません。部品名のコメントは BeagleV-Fire の実装根拠にしていません。
-- **ファイル実測:** BeagleBoard.org が配布する [`bbb.io-gateware` 1.20250721.0-0~trixie+20250721][gate-package] の `default/LinuxProgramming/` を展開し、`wc -c` で計測しました。`mpfs_bitstream.spi` は **2,382,112 B**（FPGA と HSS を書く eNVM を含む。HSS を別ファイルとして加算しない）、`mpfs_dtbo.spi` は **4,924 B**（別領域）。Microchip の[プログラミングガイド][programming] 表 1-5 の MPFS025T 用 2,361 KB は機種の参考値であり、この配布物の正確なバイト数としては使っていません。
-- **論理配置:** 4 KiB 消去単位を前提に、[固定 BSP の Auto Update ドライバー][auto-driver] が用いるスロット容量は `min(20 MiB, floor((16,777,216 − 1,024 − 1,048,576) / (3 × 4,096)) × 4,096)`＝**5,238,784 B**。Directory とデザイン情報の後、Golden は `0x00100400`（Microchip の[Linux 手順の配置例][mchp-linux]）、Upgrade は `0x005FF400`、IAP 予約は `0x00AFE400`、末尾余りは `0x00FFD400` からです。終端の `0x01000000` は含みません。これは DTS の固定 MTD パーティション表ではなく、実機には別の配置があり得ます。
-- **収容判定:** Golden にも実測した更新ファイルと同じサイズを見込むと、各スロットで **2,856,672 B**、DTBO 用領域で **1,043,652 B** の論理上の余裕があります。Directory 1,024 B と合わせて使用量は `1,024 + 4,924 + 2 × 2,382,112`＝**4,770,172 B**。容量との差 **12,007,044 B** には IAP 予約・整列の余りも含まれ、すべてが自由に割り当てられるわけではありません。
-- **運用上の区別:** 測定したパッケージの Linux 更新スクリプトは Golden を書かず、先頭から複数の消去ブロックを消去して Directory の先頭ポインターを 0 にします。したがって図の二重イメージは容量比較であり、公式パッケージが Golden を設置・維持するという意味ではありません。図の境界は論理オフセットで、消去ブロック境界とは一致しません。別の Golden を用意する場合は、実際のファイルサイズ・対象ボード・バージョン条件を確認し、実機の消去単位、更新時に保存すべき領域、Directory と復旧動作も検証してください。
+- 物理容量: Rev A の U4 は回路図と BOM に基づく 128 Mbit の SPI NOR（16 MiB＝16,777,216 B）。[固定 BSP の DTS][dts] は `jedec,spi-nor` を指定し、区画や容量を固定しません。部品名のコメントは BeagleV-Fire の実装根拠にしていません。
+- ファイル実測: BeagleBoard.org が配布する [`bbb.io-gateware` 1.20250721.0-0~trixie+20250721][gate-package] の `default/LinuxProgramming/` を展開し、`wc -c` で計測しました。`mpfs_bitstream.spi` は 2,382,112 B（FPGA と HSS を書く eNVM を含む。HSS を別ファイルとして加算しない）、`mpfs_dtbo.spi` は 4,924 B（別領域）。Microchip の[プログラミングガイド][programming] 表 1-5 の MPFS025T 用 2,361 KB は機種の参考値であり、この配布物の正確なバイト数としては使っていません。
+- 論理配置: 4 KiB 消去単位を前提に、[固定 BSP の Auto Update ドライバー][auto-driver] が用いるスロット容量は `min(20 MiB, floor((16,777,216 − 1,024 − 1,048,576) / (3 × 4,096)) × 4,096)`＝5,238,784 B。Directory とデザイン情報の後、Golden は `0x00100400`（Microchip の[Linux 手順の配置例][mchp-linux]）、Upgrade は `0x005FF400`、IAP 予約は `0x00AFE400`、末尾余りは `0x00FFD400` からです。終端の `0x01000000` は含みません。これは DTS の固定 MTD パーティション表ではなく、実機には別の配置があり得ます。
+- 収容判定: Golden にも実測した更新ファイルと同じサイズを見込むと、各スロットで 2,856,672 B、DTBO 用領域で 1,043,652 B の論理上の余裕があります。Directory 1,024 B と合わせて使用量は `1,024 + 4,924 + 2 × 2,382,112`＝4,770,172 B。容量との差 12,007,044 B には IAP 予約・整列の余りも含まれ、すべてが自由に割り当てられるわけではありません。
+- 運用上の区別: 測定したパッケージの Linux 更新スクリプトは Golden を書かず、先頭から複数の消去ブロックを消去して Directory の先頭ポインターを 0 にします。したがって図の二重イメージは容量比較であり、公式パッケージが Golden を設置・維持するという意味ではありません。図の境界は論理オフセットで、消去ブロック境界とは一致しません。別の Golden を用意する場合は、実際のファイルサイズ・対象ボード・バージョン条件を確認し、実機の消去単位、更新時に保存すべき領域、Directory と復旧動作も検証してください。
 
 ## 図 13 の格納内容と書き替え
 
@@ -50,11 +104,11 @@
 | J2 microSD | カード次第。復旧用ファイルや任意のデータを置けるが、製品の通常起動媒体とは区別する。 | カード差し替え、外部カードリーダー、または Linux の SPI 経由のブロックデバイス。 |
 | U22 EEPROM（FT24C32A-ELRT、4 KiB） | I²C1 の `0x50` にある基板上の EEPROM。工場出荷時の内容は未確認で、基板 ID や Cape ID 専用とは断定しない。 | Linux の AT24 ドライバーによる I²C 書き込み。書き込み保護と権限に従う。 |
 
-本リポジトリの dev・release・SGL は共通カーネル断片で `CONFIG_POLARFIRE_SOC_AUTO_UPDATE=y` を指定し、固定 BSP の DTS が System Controller に SPI NOR を関連付けています。公式の BeagleV-Fire 更新手順もこの経路を利用します。ただし Kconfig だけで実機への設定済みを保証するものではありません。ドライバーは現在のゲートウェアが Auto Update 対応と応答した場合にのみ `/sys/class/firmware/mpfs-auto-update` を登録します。実機の現在値と Golden の有無は未確認です。
+本リポジトリの dev・release・SGL は共通カーネル断片で `CONFIG_POLARFIRE_SOC_AUTO_UPDATE=y` を指定し、固定 BSP の DTS が System Controller に SPI NOR を関連付けています。公式の BeagleV-Fire 更新手順もこの経路を利用します。ただし Kconfig だけで実機への設定済みを保証するものではありません。ドライバーは現在のGatewareが Auto Update 対応と応答した場合にのみ `/sys/class/firmware/mpfs-auto-update` を登録します。実機の現在値と Golden の有無は未確認です。
 
 ## 読み方と検証範囲
 
-- 根拠は [公式ガイド][guide] の基板・設計・拡張・起動・ゲートウェア・サポートと、基板 Rev A の[公式回路図全17頁][schematic]。図は設計を説明するもので、製造用回路図や実測結果を置き換えません。
+- 根拠は [公式ガイド][guide] の基板・設計・拡張・起動・Gateware・サポートと、基板 Rev A の[公式回路図全17頁][schematic]。図は設計を説明するもので、製造用回路図や実測結果を置き換えません。
 - 公式概要と回路図の記載が一致しない箇所では、現物の版を別途確認してください。たとえば J1 は概要では「Barrel jack」ですが、Rev A の回路図と BOM は2ピン端子台です。Ethernet PHY は概要と型番が異なるため、図には回路図9頁と BOM の部品を記載しています。M.2 ソケットの端子名だけでは基板に当該バスが配線済みとは判断しません。
 - P8/P9 は物理端子をすべて表示し、論理用途は公式表の DEFAULT のみを併記します。GPIOS・ROBOTICS・カスタムゲートウェアの機能は公式表と実際のビットストリームで確認してください。電源ピンは 3.3 V ロジックという規則の対象外です。
 - メモリ範囲・eMMC 区画は縮尺なし。FIT の CRC32 と dm-verity は起動媒体自体の認証ではありません。RAUC のバンドル署名とは別の保護境界です。RT 遅延、電源断耐性、実際のピン多重化やデバイス列挙は実機で検証してください。
