@@ -1,0 +1,189 @@
+# ビルド構成とコンパイラ設定
+
+比較元は [固定 SDK](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/kas/beaglev-fire.yml) です。三つの製品構成は同じボード向けですが、配布する RAUC バンドルを混用しないように識別子を分けています。
+
+| 構成 | `machine` | `distro` | `target` | `TMPDIR` の末尾 | `BV_RAUC_COMPATIBLE` |
+|---|---|---|---|---|---|---|
+| SDK | `beaglev-fire` | `mchp-distro` | `mchp-base-image-sdk` | `tmp-sdk` | 製品設定なし |
+| dev | 同左 | `mchp-distro` | `beaglev-rt-image-dev` | `tmp-rt-dev` | `beaglev-fire-rt-dev` |
+| release | 同左 | `mchp-distro` | `beaglev-rt-image` | `tmp-rt-release` | `beaglev-fire-rt` |
+| SGL | 同左 | `sgl` | `beaglev-rt-image-sgl` | `tmp-rt-sgl` | `beaglev-rt-image-sgl` |
+
+固定版 BSP の SDK レシピは開発用の `kernel-dev`、`kernel-devsrc`、`packagegroup-mchp-apps`、`packagegroup-mchp-security`、`packagegroup-core-sdk`、`packagegroup-core-standalone-sdk-target`、`packagegroup-core-tools-debug` を明示します。共通の SDK ベースが指定する機能は `package-management`、`allow-root-login`、`empty-root-password` です。
+
+RT 製品はこの SDK レシピを継承しません。独自のパッケージを指定し、root ファイルシステムを読み取り専用にして root アカウントをロックします。
+
+固定版 BSP の BeagleV-Fire は `UBOOT_MACHINE=beaglev_fire_defconfig`、`HSS_PAYLOAD=uboot`、`RISCV_SBI_FDT=mpfs-beaglev-fire.dtb` を出発点とします。通常の `WKS_FILE` は `mpfs-rootfs.wks` で、FAT の起動区画、HSS payload、ext4 root の 3 区画です。BSP には別の dm-verity レイアウトもありますが、この通常設定とは区別します。製品は [10 区画の設定](storage-rauc.md#emmc-の区画)に置き換え、[U-Boot の起動](boot-and-fit.md)も A/B に合わせます。
+
+参照した BSP は [kas で固定したコミット](https://github.com/linux4microchip/meta-mchp/tree/8ce4faa4a9c4a995672d3ff2bab6533ff6ceae02)です。ここで示す差はレシピと設定から確認したものです。全パッケージの依存を解決した最終マニフェストとは区別します。
+
+`header.version` は `20` です。`includes` で共通設定を先に読み、`local_conf_header` で BitBake の設定を挿入します。`repos` の `path` は取得先、`url` は取得元、`commit` は固定点、`layers` は読み込むレイヤーです。lock ファイルは構成ごとに照合し、dev と release は製品の lock を共有します。
+
+固定点の照合先は SDK が `kas/beaglev-fire.lock.yml`、dev と release が `kas/product/beaglev-fire-rt.lock.yml`、SGL が `kas/beaglev-fire-rt-sgl.lock.yml` です。製品共通設定は `meta-security` と `meta-beaglev-rt` も追加します。
+
+| 設定ファイル | 役割 |
+|---|---|
+| `kas/yocto/wrynose.yml` | OE-Core、BitBake、meta-openembedded を固定する。BitBake はレイヤーとしては無効。|
+| `kas/bsp/mchp.yml` | Microchip の共通・distro・BSP・community レイヤーを固定。SDK 限定の `IMAGE_INSTALL:append:pn-mchp-base-image-sdk:beaglev-fire` は `strace` と `ethtool` の追加。 |
+| `kas/buildfix.yml` | SDK と製品の両方で `meta-beaglev-buildfix` を使う。 |
+| `kas/product/rauc.yml` | 製品向けに固定済みの RAUC レイヤーを加える。 |
+| `kas/product/sgl.yml` | SGL だけに固定済みの meta-sgl-core を加える。 |
+| `kas/product/beaglev-fire-rt.yml` | 製品共通のレイヤー、ビルドフラグとパッケージ機能を指定する。 |
+| `kas/beaglev-fire-rt-dev.yml` | dev 用ターゲット、ビルド先と更新互換性を指定する。 |
+| `kas/beaglev-fire-rt-release.yml` | release 用ターゲットとビルド先を指定する。 |
+| `kas/beaglev-fire-rt-sgl.yml` | SGL の distro、イメージ、ビルド先、更新互換性を指定する。 |
+
+## 製品共通のビルド設定
+
+| 設定・スコープ | 役割と理由 |
+|---|---|
+| `require conf/distro/include/lto.inc` | Yocto の LTO の設定を読み込む。対応する対象ではコンパイルとリンクをまたいで最適化する。 |
+| `DISTRO_FEATURES:append` | `ipv6` は IPv6、`systemd-resolved` はリゾルバー連携、`rauc` は更新、`lto` はリンク時最適化、`apparmor` はプロファイル制限を選ぶ。 |
+| `SKIP_META_SECURITY_SANITY_CHECK` | `1`。製品の機能選択を使い、meta-security の distro の事前確認を省く。 |
+| `LTO:pn-apparmor` | 空にして AppArmor を LTO の対象外にする。 |
+| `LTO:pn-e2fsprogs` | 空にして e2fsprogs を LTO の対象外にする。 |
+| `LTO:pn-mmc-utils` | 空にして mmc-utils を LTO の対象外にする。 |
+| `PACKAGECONFIG:remove:pn-systemd` | 下表の使わない機能を外す。 |
+| `PACKAGECONFIG:append:pn-systemd` | 下表の製品で使う機能を加える。 |
+| `PACKAGECONFIG:remove:pn-cryptsetup:class-target` | `cryptsetup`、`integritysetup`、`luks2-reencryption`、`ssh-token` を対象側の追加機能から外す。製品の検証経路は dm-verity。 |
+| `PACKAGECONFIG:remove:pn-apparmor` | `python` と `aa-decode` を外し、プロファイルに必要なパーサーを使う。 |
+| `SYSTEMD_AUTO_ENABLE:pn-apparmor` | `disable`。上流の一括起動ではなく、製品のローダーで対象とモードを選ぶ。 |
+| `PACKAGECONFIG:pn-openssh` | `systemd-sshd-service-mode` で systemd サービスを使い、`hostkey-ecdsa` で ECDSA ホスト鍵を選ぶ。 |
+| `PACKAGECONFIG:remove:pn-nftables` | `python`、`readline`、`json` を外し、非対話型のルール適用に絞る。 |
+| `PTEST_ENABLED:pn-nftables` | `0`。製品に nftables の ptest を入れない。 |
+| `PACKAGECONFIG:remove:pn-btrfs-tools` | `python`、`convert`、`zoned` を外す。 |
+| `PACKAGECONFIG:remove:pn-dbus` | `traditional-activation` と `user-session` を外す。 |
+| `PACKAGECONFIG:remove:pn-glib-2.0` | `introspection` を外す。 |
+| `GI_DATA_ENABLED:pn-glib-2.0` | `False`。GLib のイントロスペクションデータを生成しない。 |
+| `MCHP_FEATURES:remove` | `mchp-autoresize` を外し、製品の GPT 配置を維持する。 |
+| `lcl_maybe_fortify` | `OPTLEVEL` が `-O0` でないビルドで `-D_FORTIFY_SOURCE=3` を使う。 |
+| `SECURITY_STACK_PROTECTOR:append:class-target` | `-fstack-clash-protection`。大きくスタックを伸ばす際に保護ページを飛び越えにくくする。 |
+| `BV_TARGET_HARDENING_FLAGS` | 下表の共通フラグ。 |
+| `TARGET_CFLAGS:append:class-target:riscv64` | 対象 C への CPU 調整、ローカル変数の初期化、柔軟配列の扱い、共通フラグ。 |
+| `TARGET_CXXFLAGS:append:class-target:riscv64` | 対象 C++ への標準ライブラリの検査と共通フラグ。 |
+| `TARGET_CFLAGS:remove:class-target:riscv64:pn-glibc` | glibc の C ビルドから `-fharden-control-flow-redundancy` を外す。 |
+| `TARGET_CXXFLAGS:remove:class-target:riscv64:pn-glibc` | glibc の C++ ビルドでも同じ例外を適用する。 |
+| `TARGET_CFLAGS:remove:class-target:riscv64:pn-busybox` | BusyBox は `-fstrict-flex-arrays=3` の対象外。 |
+| `TARGET_CFLAGS:remove:class-target:riscv64:pn-acl` | acl は `-fstrict-flex-arrays=3` の対象外。 |
+| `SPDX_INCLUDE_TIMESTAMPS` | `0`。SBOM に時刻を含めない。 |
+| `SPDX_INCLUDE_BUILD_VARIABLES` | `0`。SBOM にビルド変数を含めない。 |
+| `SPDX_INCLUDE_PACKAGECONFIG` | `1`。SBOM にレシピの機能選択を記録する。 |
+| `BV_RAUC_IMAGE` | バンドルの入力元イメージ。各 kas のターゲットに合わせる。 |
+| `BV_RAUC_COMPATIBLE` | RAUC のイメージ互換性文字列。表のとおり構成ごとに分ける。 |
+
+| フラグ | 作用 |
+|---|---|
+| `-mtune=sifive-5-series` | SiFive 5-series 向けの命令選択・配置を調整する。ISA を追加する指定ではない。 |
+| `-ftrivial-auto-var-init=zero` | 対象の自動変数の初期値にゼロを入れる。 |
+| `-fstrict-flex-arrays=3` | 末尾の真の柔軟配列だけをその形式として扱う。 |
+| `-D_GLIBCXX_ASSERTIONS` | libstdc++ の対象操作に検査を追加する。 |
+| `-fzero-call-used-regs=used-gpr` | 関数から戻る際、使った呼出側保存の汎用レジスターをクリアする。 |
+| `-fharden-compares` | 対象の比較結果を再評価して矛盾を検出する。 |
+| `-fharden-conditional-branches` | 対象の条件分岐を再評価する。 |
+| `-fharden-control-flow-redundancy` | 関数内で通った制御フローが正しいかを検査する。 |
+| `-fstrub=relaxed` | 対応する関数や型にスタック消去を適用できるようにする。全関数の消去指定ではない。 |
+| `KERNEL_EXTRA_ARGS:append:beaglev-fire` | `KCFLAGS=-mtune=sifive-5-series` をカーネルにも適用する。 |
+| `EXTRA_OEMAKE:append:beaglev-fire` | `KBUILD_RELATIVE_SRCTREE=1` で相対ソースパスを使う。 |
+
+**CFR（制御フローの冗長検査）はユーザー空間向けの設定で、製品カーネルには適用していません。** RT 共通の `TARGET_CFLAGS` と `TARGET_CXXFLAGS` が対象の RISC-V C/C++ レシピに `-fharden-control-flow-redundancy` を加えます。glibc は例外で、両方のフラグ一覧から CFR を外します。
+
+カーネルの Yocto クラスはカーネル本体とモジュールのコンパイル前に `CFLAGS`、`CPPFLAGS`、`CXXFLAGS`、`LDFLAGS` を環境から外します。製品レシピが Kbuild に渡す追加の `KCFLAGS` は `-mtune=sifive-5-series` だけです。カーネル側の保護は [Kconfig の設定](kernel-configuration.md)で確認できます。たとえば `CONFIG_STACKPROTECTOR_STRONG` と `CONFIG_FORTIFY_SOURCE` は有効ですが、CFR とは別の機能です。
+
+`linux-mchp_%.bbappend` の `FILESEXTRAPATHS:prepend` の探索先はカーネルディレクトリとストレージ設定です。`SRC_URI:append:beaglev-fire` で製品カーネルの設定断片とパッチを登録します。`SRC_URI:append:beaglev-fire:sgl` は SGL の監査断片、`DEPENDS:append:beaglev-fire` は圧縮用の `lz4-native` の追加指定です。
+
+HSS payload のホスト側ジェネレーターは `DEPENDS:append` で `openssl-native` を指定し、`CLEANBROKEN = "1"` で上流の clean を呼ばないようにします。
+
+## systemd のビルド機能
+
+| 機能 | 方針 |
+|---|---|
+| `timesyncd` | 時刻同期は chrony を使うため外す。 |
+| `rfkill` | systemd による無線状態の保存・復元は使わない。 |
+| `xkbcommon` | キーボード配列の扱いを追加しない。 |
+| `backlight` | バックライトの保存・復元を使わない。 |
+| `binfmt` | 追加の実行形式を自動登録しない。 |
+| `hibernate` | ハイバネーションを使わない。 |
+| `hostnamed` | ホスト名を管理する D-Bus サービスを外す。 |
+| `idn` | systemd の国際化ドメイン名処理を外す。 |
+| `localed` | ロケールを管理する D-Bus サービスを外す。 |
+| `machined` | 仮想マシンとコンテナーの管理サービスを外す。 |
+| `nss-mymachines` | ローカルの仮想マシン名を NSS で解決しない。 |
+| `quotacheck` | systemd の quota 検査を外す。 |
+| `timedated` | 日時設定を管理する D-Bus サービスを外す。 |
+| `userdb` | systemd のユーザーデータベースサービスを外す。 |
+| `vconsole` | 仮想コンソールの設定を外す。 |
+| `apparmor` | unit と AppArmor を連携させる。 |
+| `coredump` | プロセス異常終了を記録する。保存先と上限は別設定。 |
+| `default-compression-zstd` | 対応する systemd のデータ圧縮の既定を Zstd にする。 |
+| `audit` | Linux 監査サブシステムと連携する。 |
+| `no-dns-fallback` | コンパイル時の予備 DNS を設定しない。 |
+| `no-ntp-fallback` | コンパイル時の予備 NTP を設定しない。 |
+| `pni-names` | 予測可能なインターフェース名を扱う。 |
+| `pstore` | 再起動で残った pstore 記録の回収を扱う。 |
+| `resolved` | systemd-resolved を組み込む。 |
+| `seccomp` | unit にシステムコール制限を適用する。 |
+| `zstd` | systemd に Zstd 対応を組み込む。 |
+
+## イメージとパッケージ
+
+主イメージは `beaglev-rt-image.bb`、派生は `beaglev-rt-image-dev.bb` と `beaglev-rt-image-sgl.bb`、検証用の初期 RAM ファイルシステムは `beaglev-verity-initramfs.bb` です。
+
+`SUMMARY` はレシピの説明、`LICENSE` はライセンス宣言です。製品イメージは `inherit core-image extrausers` と `require ../storage/bv-ab-image.inc` で root と A/B 成果物を構築します。 `IMAGE_FEATURES` の `ssh-server-openssh` は SSH、`read-only-rootfs` は読取専用 root を指定します。`NO_RECOMMENDATIONS = "1"` は推奨パッケージの自動追加を抑え、`IMAGE_LINGUAS = ""` は追加のロケールを指定しません。`EXTRA_USERS_PARAMS` は root をロックし `beagle-admin` を作成します。`BV_SHARED_SSH_PUBLIC_KEY`、`ROOTFS_POSTPROCESS_COMMAND:append`、`do_rootfs[file-checksums]` は公開鍵の入力、rootfs への配置、再ビルドの入力追跡を指定します。鍵の形式と行数もビルド時の検査対象です。
+
+| パッケージ | 用途 |
+|---|---|
+| `auditd` | 監査記録 |
+| `beaglev-rt-apparmor` | アプリケーションプロファイル |
+| `beaglev-rt-config` | sysctl・watchdog・CPU 配置 |
+| `beaglev-rt-led` | RT 動作の LED デモ |
+| `beaglev-rt-storage` | 共有領域と起動・保守 |
+| `rauc` | 更新クライアント |
+| `rauc-conf` | 更新互換性とスロット設定 |
+| `rauc-service` | 更新サービス |
+| `beaglev-network` | ネットワーク設定と診断 |
+| `rt-tests` | RT の診断・計測 |
+| `libgpiod` | GPIO へのライブラリアクセス |
+| `libgpiod-tools` | GPIO 診断コマンド |
+| `nftables` | フィルター管理 |
+| `unbound` | DNS |
+| `chrony` | 時刻同期 |
+| `openssh` | 管理接続 |
+| `irqbalance` | 通常の IRQ 配置 |
+| `tmux` | 管理セッションの保持 |
+| `mmc-utils` | eMMC 診断 |
+| `kexec` | 診断カーネルへの切り替え |
+| `os-release` | OS 識別情報 |
+| `libseccomp` | システムコール制限 |
+| `ncurses-terminfo-base` | 基本端末データ |
+
+`IMAGE_INSTALL` と `IMAGE_INSTALL:append` は上表の共通パッケージを指定します。dev は共通レシピをそのまま読みます。SGL は同じ共通レシピがベースです。SGL では `inherit_defer` で `sgl-image-common` を条件付きで継承します。`COMPATIBLE_MACHINE` は通常一致しない設定とし、`COMPATIBLE_MACHINE:sgl` で BeagleV-Fire だけを許可します。SGL は `DISTRO_FEATURES:remove` で `ptest` と `zeroconf` を外し、`SGL_DEFAULT_EXTRA_RRECOMMENDS` は空です。`IMAGE_FEATURES:remove` は `debug-tweaks`、`allow-empty-password`、`allow-root-login`、`empty-root-password`、`post-install-logging`、`package-management`、`zeroconf-networking` を外します。共通のパッケージ指定は同じでも、SGL の最終マニフェストが同一であることは別に確認が必要です。
+
+| initramfs 設定 | 値と用途 |
+|---|---|
+| `PACKAGE_INSTALL` | `beaglev-verity-init`、`base-files`、`base-passwd` に限定する。 |
+| `IMAGE_FEATURES`・`IMAGE_LINGUAS` | 空。追加機能とロケールを指定しない。 |
+| `IMAGE_FSTYPES`・`IMAGE_NAME_SUFFIX` | `cpio.lz4` と空の接尾辞。FIT の入力にする。 |
+| `IMAGE_ROOTFS_SIZE` | `8192`。イメージ生成時の基本容量を KiB で指定する。 |
+| `IMAGE_ROOTFS_EXTRA_SPACE`・`IMAGE_OVERHEAD_FACTOR` | `0` と `1.0`。追加容量や倍率を上乗せしない。 |
+| `CONVERSION_CMD:lz4` | `lz4 -f -12 -z -l`。強制上書き、高圧縮、圧縮モード、legacy 形式を指定する。 |
+
+## レイヤー登録と共有ビルド修正
+
+`meta-beaglev-rt/conf/layer.conf` と `meta-beaglev-buildfix/conf/layer.conf` の `BBPATH` は各レイヤーのパスを設定やクラスの探索対象に追加します。`NO_RECOMMENDATIONS` は製品イメージに推奨パッケージを自動追加するかを決める変数です。
+
+`BBFILES` でレシピを探し、`BBFILE_COLLECTIONS` と `BBFILE_PATTERN_beaglev-rt`／`BBFILE_PATTERN_beaglev-buildfix` で所属を選びます。`BBFILE_PRIORITY_beaglev-rt` と `BBFILE_PRIORITY_beaglev-buildfix` はともに `9`。 `LAYERDEPENDS_beaglev-rt` は OE-Core、meta-oe、ネットワーク、Microchip 共通と BSP、`LAYERDEPENDS_beaglev-buildfix` は OE-Core の依存を宣言します。`LAYERSERIES_COMPAT_beaglev-rt` と `LAYERSERIES_COMPAT_beaglev-buildfix` は `wrynose` です。
+
+SDK と製品に共通の FIT レシピ修正では `KERNEL_PACKAGE_NAME` が未設定なら `kernel`、`PKGV` は `PKGDATA_DIR` のカーネル ABI バージョンにします。`do_compile[depends]` でカーネルの pkgdata を先に生成し、`do_compile[prefuncs]` で欠落または空のバージョンをエラーにします。このため sstate から復元した後にカーネル展開ディレクトリは不要です。
+
+## 個別レシピとパッチ
+
+| 入力 | 変更 |
+|---|---|
+| `0002-kbuild-relative-source-paths.patch` | 相対ソースパスを選べるようにし、ビルド位置に依存する情報を減らす。 |
+| `mmc-utils_git.bbappend`・`0001-Drop-the-fixed-fortify-level.patch` | ソース側が固定した fortify レベルを外し、製品側のビルド指定を使う。 |
+| `kexec-tools_%.bbappend` | `SYSTEMD_AUTO_ENABLE:kdump:beaglev-fire` を無効にし、`RDEPENDS:kdump:append:beaglev-fire` で `kexec` と `makedumpfile` を指定する。 |
+| `systemd_%.bbappend` | `RDEPENDS:${PN}:append:class-target:beaglev-fire` に `libseccomp libacl libzstd audit` を加え、`PACKAGECONFIG:append:class-target:beaglev-fire` に `coredump` を加える。 |
+| `irqbalance_1.9.5.bb` | `EXTRA_OECONF` の `--disable-staticbuild`、`--disable-numa`、`--disable-thermal`、`--without-irqbalance-ui`、`--without-libcap-ng` でそれらの機能を省く。`--with-systemd` と `--with-pkgconfdir=${sysconfdir}/default` は systemd 対応と設定の探索先を指定する。 |
+| `hss-payload-generator-native.bbappend` | HSS payload のホスト側ジェネレーターに OpenSSL を追加し、clean タスクの動作を調整する。 |
+| `meta-beaglev-buildfix/recipes-kernel/linux/linux-yocto-fitimage.bbappend` | SDK と共通の FIT の ABI バージョン取得修正。 |
+| `beaglev-rt-led.bb` | C11 を指定する `-std=c11`、最適化の `-O2`、警告の `-Wall` と `-Wextra`、警告をエラーにする `-Werror`、スレッド用の `-pthread` を使う。リンク時に libgpiod と libsystemd を pkg-config で解決する。 |
