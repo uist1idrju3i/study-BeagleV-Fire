@@ -74,6 +74,25 @@ class BuildHardeningTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(f"LTO must be disabled for {recipe}", result.stderr)
 
+    def test_resolved_uboot_flags(self):
+        env = self.root / "uboot.env"
+        flags = ("-mtune=sifive-5-series -ftrivial-auto-var-init=zero -fzero-call-used-regs=used-gpr "
+                 "-fstrict-flex-arrays=3 -fharden-compares -fharden-conditional-branches")
+        extra = rf'''EXTRA_OEMAKE="CROSS_COMPILE=riscv64- CC=\"riscv64-gcc --sysroot=/sdk\" KCFLAGS='{flags}'"'''
+        expected = 'MACHINE="beaglev-fire"\nPN="u-boot-mchp"\n' + extra + "\n"
+        env.write_text(expected)
+        result = self.check("--uboot-env", env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("BeagleV-Fire U-Boot KCFLAGS passed", result.stdout)
+        for invalid in (expected.replace("-fharden-compares", ""), expected.replace(f"'{flags}'", flags),
+                        expected.replace(f"'{flags}'", f"'{flags} -fharden-control-flow-redundancy'"),
+                        expected.replace(extra, "")):
+            with self.subTest(invalid=invalid):
+                env.write_text(invalid)
+                result = self.check("--uboot-env", env)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("one KCFLAGS assignment", result.stderr)
+
     def test_resolved_kconfig(self):
         config = self.root / ".config"
         original = "\n".join(FRAGMENT.with_name(name).read_text() for name in (
@@ -89,7 +108,8 @@ class BuildHardeningTest(unittest.TestCase):
             (original.replace("CONFIG_FTRACE_SYSCALLS=y", ""), "CONFIG_FTRACE_SYSCALLS expected y"),
             *((original.replace(f"CONFIG_{name}=y", f"CONFIG_{name}=n"), f"CONFIG_{name} expected y")
               for name in ("BLK_CGROUP", "BLK_CGROUP_IOCOST", "CGROUP_PIDS", "EDAC",
-                           "TRACING", "UBSAN_BOUNDS", "CRASH_DUMP", "BFQ_GROUP_IOSCHED")),
+                           "TRACING", "UBSAN_BOUNDS", "CRASH_DUMP", "BFQ_GROUP_IOSCHED",
+                           "INIT_STACK_ALL_ZERO", "ZERO_CALL_USED_REGS")),
             (original + "\nCONFIG_KEXEC_FILE=y\n", "CONFIG_KEXEC_FILE expected n"),
         ):
             config.write_text(contents)

@@ -9,6 +9,23 @@
 - 起動後に `/sys/kernel/tracing/available_events` の `syscalls:sys_enter_openat` と `sched:sched_switch` を確認する。管理者が試験専用のtracefsインスタンスでsyscallイベントを短時間だけ有効にし、記録の有無を検査する。試験後はイベントを無効化してインスタンスを削除する。
 - BPF syscallが無効で、今回の固定ソース・ボード用defconfigの解決ではperfイベントも無効のため、対応するsysctlは追加しない。ダンプ保護の既存値を維持し、QEMUと実機で適用ログを採る。
 
+### カーネルと U-Boot のコンパイラ設定
+
+次の設定は RT 製品の dev、release、SGL に適用する。標準 SDK のレイヤー構成は変えない。
+
+| GCC オプション | Linux カーネル | U-Boot |
+|---|---|---|
+| `-mtune=sifive-5-series` | 既存の `KCFLAGS` を維持。 | `KCFLAGS` に追加。 |
+| `-ftrivial-auto-var-init=zero` | `CONFIG_INIT_STACK_ALL_ZERO=y` で明示。対応する GCC では上流既定も有効。 | `KCFLAGS` に追加。 |
+| `-fzero-call-used-regs=used-gpr` | `CONFIG_ZERO_CALL_USED_REGS=y` で有効にする。 | `KCFLAGS` に追加。 |
+| `-fstrict-flex-arrays=3` | Kbuild がコンパイラの対応を検査して追加するため、重ねて指定しない。 | `KCFLAGS` に追加。 |
+| `-fharden-compares`、`-fharden-conditional-branches` | vDSO のビルドは通るが、カーネル全体と RT 遅延を検証するまでは指定しない。 | `KCFLAGS` に追加。 |
+| `-fharden-control-flow-redundancy`（CFR） | RISC-V vDSO に `__hardcfr_check` への参照が生じ、動的再配置の検査でビルドが失敗するため指定しない。 | 専用の libgcc 代替を使うため、GCC の検査関数への依存を増やさない。 |
+| `-fstrub=relaxed` | 対象を選ばない一律のスタック消去ではないため指定しない。 | 同左。 |
+| `-fstack-clash-protection` | Kbuild がスタック位置のランダム化で不要なプローブを生成しないよう明示的に無効にする。その方針を維持。 | 初期スタックと再配置時のプローブを検証するまでは指定しない。 |
+
+実機では HSS から U-Boot に制御が移ること、A/B 環境の読書きと切戻し、同じ負荷でのカーネルの起動時間と RT 遅延を確認する。クロスビルドの成功を実機の合格とはみなさない。
+
 ## B. サービスの回復と資源
 
 - CPU／I/O／メモリ／タスクのデフォルト会計を明示する。既存のCPU配置、watchdog、保守優先度は維持する。
