@@ -52,6 +52,12 @@ def check():
                   'SRC_URI:append:beaglev-fire:sgl = " file://bv-sgl-audit.cfg"')
     require_lines((kernel / "files/bv-sgl-audit.cfg").read_text().splitlines(),
                   "CONFIG_AUDIT=y", "CONFIG_AUDITSYSCALL=y")
+    require_lines((kernel / "files/bv-hardening.cfg").read_text().splitlines(),
+                  "# CONFIG_KEXEC is not set")
+    require_lines((kernel / "files/bv-kdump.cfg").read_text().splitlines(),
+                  "CONFIG_KEXEC_FILE=y", "CONFIG_CRASH_DUMP=y", "CONFIG_PROC_VMCORE=y")
+    require_lines((LAYER / "recipes-kernel/kexec/kexec-tools_%.bbappend").read_text().splitlines(),
+                  'SYSTEMD_AUTO_ENABLE:kdump:beaglev-fire = "disable"')
 
 
 if __name__ == "__main__":

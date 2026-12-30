@@ -31,7 +31,21 @@ ENABLED = {
     "SLAB_FREELIST_HARDENED", "SLAB_FREELIST_RANDOM", "RANDOM_KMALLOC_CACHES", "LIST_HARDENED",
     "SECCOMP", "SECCOMP_FILTER", "STACKPROTECTOR_STRONG",
 }
-DISABLED = {"BPF_SYSCALL", "IO_URING", "DEVMEM", "DEBUG_FS", "KEXEC", "KEXEC_FILE", "KPROBES", "LEGACY_PTYS"}
+DISABLED = {"BPF_SYSCALL", "IO_URING", "DEVMEM", "DEBUG_FS", "KEXEC", "KPROBES", "LEGACY_PTYS"}
+DIAGNOSTIC_POLICY = {
+    "bv-seu-sefi.cfg": dict.fromkeys((
+        "RAS", "EDAC", "DEBUG_KERNEL", "SOFTLOCKUP_DETECTOR", "HARDLOCKUP_DETECTOR",
+        "DETECT_HUNG_TASK", "BOOTPARAM_SOFTLOCKUP_PANIC", "BOOTPARAM_HARDLOCKUP_PANIC",
+        "BOOTPARAM_HUNG_TASK_PANIC"), "y") | {"DEFAULT_HUNG_TASK_TIMEOUT": "120"},
+    "bv-diagnostics.cfg": dict.fromkeys((
+        "FTRACE", "TRACING", "ENABLE_DEFAULT_TRACERS", "DYNAMIC_DEBUG", "PRINTK_CALLER"), "y")
+    | dict.fromkeys(("FUNCTION_TRACER", "FUNCTION_GRAPH_TRACER", "STACK_TRACER",
+                     "HWLAT_TRACER", "OSNOISE_TRACER"), "n"),
+    "bv-ubsan.cfg": dict.fromkeys(("UBSAN", "UBSAN_BOUNDS", "UBSAN_SHIFT"), "y") | {"UBSAN_TRAP": "n"},
+    "bv-kdump.cfg": dict.fromkeys(("KEXEC_FILE", "CRASH_DUMP", "PROC_VMCORE", "RELOCATABLE"), "y"),
+    "bv-emmc-io.cfg": dict.fromkeys(("BLK_DEV_THROTTLING", "BLK_CGROUP_IOPRIO",
+                                   "IOSCHED_BFQ", "BFQ_GROUP_IOSCHED"), "y"),
+}
 
 
 def assignments(text):
@@ -88,7 +102,7 @@ def audit_flags(path, *, resolved=False):
             raise ValueError(f"{path}: LTO must be disabled for {recipe}")
 
 
-def audit_kconfig(path, *, resolved=False):
+def audit_kconfig(path, expected, *, resolved=False):
     values = {}
     for line in path.read_text().splitlines():
         if line.startswith("CONFIG_") and "=" in line:
@@ -99,7 +113,6 @@ def audit_kconfig(path, *, resolved=False):
                 continue
             name, value = match[1], "n"
         values.setdefault(name, set()).add(value)
-    expected = dict.fromkeys(ENABLED, "y") | dict.fromkeys(DISABLED, "n") | {"DEFAULT_MMAP_MIN_ADDR": "65536"}
     for name, value in sorted(expected.items()):
         actual = values.get(name, {"n"} if resolved and value == "n" else set())
         if actual != {value}:
@@ -170,12 +183,19 @@ def main():
     args = parser.parse_args()
     try:
         audit_flags(PRODUCT)
-        audit_kconfig(FRAGMENT)
+        expected = dict.fromkeys(ENABLED, "y") | dict.fromkeys(DISABLED, "n") | {"DEFAULT_MMAP_MIN_ADDR": "65536"}
+        audit_kconfig(FRAGMENT, expected)
+        append = (FRAGMENT.parent.parent / "linux-mchp_%.bbappend").read_text()
+        for fragment, policy in DIAGNOSTIC_POLICY.items():
+            if f"file://{fragment}" not in append:
+                raise ValueError(f"{fragment}: missing from kernel recipe")
+            audit_kconfig(FRAGMENT.with_name(fragment), policy)
+            expected.update(policy)
         if args.env:
             audit_flags(args.env, resolved=True)
             print("Build environment: BeagleV-Fire target compiler flags passed")
         if args.kconfig:
-            audit_kconfig(args.kconfig, resolved=True)
+            audit_kconfig(args.kconfig, expected, resolved=True)
             print("Resolved Kconfig: BeagleV-Fire kernel hardening passed")
         if args.elf_dir:
             audit_elf(args.elf_dir)

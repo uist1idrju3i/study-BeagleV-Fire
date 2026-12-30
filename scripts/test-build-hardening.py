@@ -67,7 +67,9 @@ class BuildHardeningTest(unittest.TestCase):
 
     def test_resolved_kconfig(self):
         config = self.root / ".config"
-        original = FRAGMENT.read_text()
+        original = "\n".join(FRAGMENT.with_name(name).read_text() for name in (
+            FRAGMENT.name, "bv-seu-sefi.cfg", "bv-diagnostics.cfg", "bv-ubsan.cfg",
+            "bv-kdump.cfg", "bv-emmc-io.cfg"))
         config.write_text(original)
         result = self.check("--kconfig", config)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -76,7 +78,9 @@ class BuildHardeningTest(unittest.TestCase):
             (original.replace("CONFIG_DEBUG_WX=y", "CONFIG_DEBUG_WX=n"), "CONFIG_DEBUG_WX expected y"),
             (original + "\nCONFIG_BPF_SYSCALL=y\n", "CONFIG_BPF_SYSCALL expected n"),
             *((original.replace(f"CONFIG_{name}=y", f"CONFIG_{name}=n"), f"CONFIG_{name} expected y")
-              for name in ("BLK_CGROUP", "BLK_CGROUP_IOCOST", "CGROUP_PIDS")),
+              for name in ("BLK_CGROUP", "BLK_CGROUP_IOCOST", "CGROUP_PIDS", "EDAC",
+                           "TRACING", "UBSAN_BOUNDS", "CRASH_DUMP", "BFQ_GROUP_IOSCHED")),
+            (original + "\nCONFIG_KEXEC=y\n", "CONFIG_KEXEC expected n"),
         ):
             config.write_text(contents)
             result = self.check("--kconfig", config)

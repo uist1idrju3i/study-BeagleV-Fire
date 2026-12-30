@@ -52,6 +52,10 @@ rauc install /data/updates/beaglev-rt-bundle.raucb
 
 起動時は `bv-rauc-mark-good.service` が検証済み rootfs、`/data`、主要サービスを確認してからスロットを確定します。失敗時は `journalctl -u bv-rauc-mark-good.service` で失敗した検査を確認できます。`/data` の保守間隔は Btrfs scrub が月次、TRIM が週次です。
 
+### クラッシュダンプ
+
+通常起動では crash kernel 用のメモリを予約しません。保守時に kdump を使う場合は、U-Boot の起動引数に、実機で確認したサイズの `crashkernel=` を指定します。信頼できる BeagleV-Fire 用のキャプチャカーネルと専用 initramfs を別途用意し、`kexec -s -p` でロードしてください。キャプチャ環境では `/proc/vmcore` を保護された保存先へ退避します。デバッグ用 FIT を通常の A/B 起動に混ぜたり、通常起動の initramfs をキャプチャ用に再利用したりしないでください。レガシーの kexec システムコールおよび自動ロードは無効です。
+
 ## クラッシュログ
 
 カーネルのパニック時はウォームリブートを要求します。通常の再起動方式は変更していません。デバイスツリーは上位 DDR の `0x1050000000` から 1 MiB を ramoops 用に予約します。パニック・oops の記録、カーネルコンソール、`/dev/pmsg0` 経由のメッセージを保存する領域です。

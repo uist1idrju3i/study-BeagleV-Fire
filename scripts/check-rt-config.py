@@ -43,10 +43,10 @@ def check_cpu_and_kernel():
         )),
         'CONFIG_RTC_HCTOSYS_DEVICE="rtc0"',
         'CONFIG_CMDLINE="isolcpus=domain,managed_irq,3 irqaffinity=0-2 nohz_full=3 '
-        'rcu_nocbs=3 workqueue.unbound_cpus=0-2 reboot=panic_warm"',
+        'rcu_nocbs=3 workqueue.unbound_cpus=0-2 reboot=panic_warm trace_buf_size=64K"',
         *("# CONFIG_" + symbol + " is not set" for symbol in (
             "CPU_IDLE", "SCHEDSTATS", "PROVE_LOCKING", "LOCK_STAT",
-            "DEBUG_PREEMPT", "DEBUG_ATOMIC_SLEEP", "FTRACE",
+            "DEBUG_PREEMPT", "DEBUG_ATOMIC_SLEEP",
         )),
     )
     contains(
@@ -80,6 +80,9 @@ def check_cpu_and_kernel():
             "RT LED: GPIO group and alias must apply only to the LED controller")
     contains(RT / "10-bv-watchdog.conf", "RuntimeWatchdogSec=15s", "RebootWatchdogSec=25s")
     contains(RT / "90-bv-hardening.conf", "vm.stat_interval = 120", "kernel.randomize_va_space = 2",
+             "kernel.watchdog_cpumask = 0-2", "kernel.softlockup_panic = 1",
+             "kernel.hardlockup_panic = 1", "kernel.hung_task_panic = 1",
+             "kernel.hung_task_timeout_secs = 120",
              "fs.protected_hardlinks = 1", "fs.protected_symlinks = 1",
              "fs.protected_fifos = 2", "fs.protected_regular = 2")
     contains(RT / "91-bv-memory.conf", "vm.swappiness = 10", "vm.dirty_ratio = 10",

@@ -193,6 +193,41 @@ class ZramTest(unittest.TestCase):
 
 
 class VerityInitTest(unittest.TestCase):
+    root_uuid = "4B7F3BFA-5D2C-40F2-8140-EB76BCC0E478"
+    hash_uuid = "ec6f3b25-133d-488f-80cc-1ba741ceb5ce"
+    digest = "a" * 64
+
+    def parse_slot(self, *args):
+        script = (CORE / "storage/files/bv-verity-init").read_text()
+        parser = script[script.index("valid_partuuid()"):script.index("\ncmdline=")]
+        fixture = 'fail() { echo "$*" >&2; exit 1; }\n'
+        command = '\nparse_slot_args "$@"\nprintf "%s\\n" "$root" "$hash" "$digest"'
+        return subprocess.run(["sh", "-eu", "-c", fixture + parser + command, "verity-init", *args],
+                              capture_output=True, text=True)
+
+    def test_parses_gpt_slot_parameters(self):
+        result = self.parse_slot("quiet", f"bv.root={self.root_uuid}", f"bv.hash={self.hash_uuid}",
+                                 f"bv.roothash={self.digest}")
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertEqual(result.stdout.splitlines(), [self.root_uuid.lower(), self.hash_uuid, self.digest])
+
+    def test_rejects_missing_and_ambiguous_slot_parameters(self):
+        root, hash_arg, digest = f"bv.root={self.root_uuid}", f"bv.hash={self.hash_uuid}", f"bv.roothash={self.digest}"
+        for args, error in (
+            ((), "invalid root hash"),
+            ((root, "bv.hash=", digest), "empty slot parameter"),
+            ((root, root, hash_arg, digest), "duplicate root partition"),
+            ((root, hash_arg, hash_arg, digest), "duplicate hash partition"),
+            ((root, hash_arg, digest, digest), "duplicate root hash"),
+            ((root, f"bv.hash={self.root_uuid.lower()}", digest), "root and hash partitions match"),
+            ((root, digest), "invalid partition UUID"),
+            ((root, f"bv.hash={self.hash_uuid[:-1]}-", digest), "invalid partition UUID"),
+            ((root, hash_arg, "bv.roothash=abc"), "invalid root hash"),
+        ):
+            with self.subTest(error=error, args=args):
+                result = self.parse_slot(*args)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (1, "", error + "\n"))
+
     def open_root(self, header, dump_status=0):
         script = (CORE / "storage/files/bv-verity-init").read_text()
         command = script[script.index("header=$("):script.index("\nmapped=")]

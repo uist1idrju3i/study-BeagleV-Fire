@@ -1,0 +1,17 @@
+Subject: [PATCH] kbuild: make out-of-tree source paths relative
+
+Remap the source prefix in both compile-time diagnostics and debug info.
+Preserve the preprocessor-only mapping on older compilers.
+
+Upstream-Status: Inappropriate [product-specific reproducibility policy]
+
+--- a/Makefile
++++ b/Makefile
+@@ -1108,4 +1108,5 @@
+-# change __FILE__ to the relative path to the source directory
++# Use paths relative to the source directory in diagnostics and debug info.
+ ifdef building_out_of_srctree
+-KBUILD_CPPFLAGS += $(call cc-option,-fmacro-prefix-map=$(srcroot)/=)
++KBUILD_CPPFLAGS += $(call cc-option,-ffile-prefix-map=$(srcroot)/=, \
++                                 $(call cc-option,-fmacro-prefix-map=$(srcroot)/=))
+ endif

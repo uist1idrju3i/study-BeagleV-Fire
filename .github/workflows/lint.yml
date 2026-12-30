@@ -85,6 +85,7 @@ jobs:
             meta-beaglev-rt/recipes-core/rt-config/files/bv-boot-metrics \
             meta-beaglev-rt/recipes-core/storage/files/bv-zram \
             meta-beaglev-rt/recipes-core/storage/files/bv-boot-health \
+            meta-beaglev-rt/recipes-core/storage/files/bv-verity-init \
             meta-beaglev-rt/recipes-core/rauc/files/bv-rauc-mark-good
 
       - name: Check RT configuration
@@ -139,7 +140,8 @@ jobs:
             make -j "$(nproc)"
             make install
           )
-          PKG_CONFIG_PATH="$work/install/lib/pkgconfig" scripts/test-rt-led.sh --real-libs
+          PKG_CONFIG_PATH="$work/install/lib/pkgconfig" \
+            LD_LIBRARY_PATH="$work/install/lib" scripts/test-rt-led.sh --real-libs
 
       - name: Check FIT version and build hardening
         run: |
