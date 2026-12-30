@@ -33,9 +33,10 @@ do_compile() {
     "$compiler/bin/rustc" --sysroot "${B}/sysroot" --target "${BV_WASM_TARGET}" \
         --edition=2024 --crate-type=cdylib -C opt-level=3 -C lto=fat -C codegen-units=1 \
         -C panic=abort -C strip=symbols -C overflow-checks=yes -C debug-assertions=no \
+        "--remap-path-prefix=${S}=." -C link-arg=--gc-sections -C link-arg=--strip-all \
         -C "linker=$compiler/lib/rustlib/${BV_WASM_HOST}/bin/rust-lld" \
         "${S}/rt-led-cycle.rs" -o "${B}/rt-led-cycle.raw.wasm"
-    "$binaryen/bin/wasm-opt" --mvp-features -O4 --strip-debug \
+    "$binaryen/bin/wasm-opt" --mvp-features -O4 --converge --strip-debug --strip-producers --strip-target-features \
         "${B}/rt-led-cycle.raw.wasm" -o "${B}/rt-led-cycle.wasm"
 }
 

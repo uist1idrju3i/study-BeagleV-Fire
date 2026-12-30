@@ -239,11 +239,13 @@ RT LED の比較パッケージは dev、release、sgl に共通です。標準 
 | パニックと整数演算 | `panic="abort"`、`overflow-checks=true`、`debug-assertions=false`。 | `-C panic=abort -C overflow-checks=yes -C debug-assertions=no`。 |
 | シンボルと増分ビルド | `strip=true`、`incremental=false`。 | `-C strip=symbols`。直接コンパイルし、増分ビルドは指定しない。 |
 | CPU と命令 | `-C target-cpu=sifive-u54`。既存 C の `-mtune=sifive-5-series` を参考にし、独自の ISA 拡張は指定しない。ABI は Yocto のターゲット設定を使う。 | ターゲット既定の WebAssembly Core 1.0。SIMD やスレッドなどの拡張を指定しない。 |
-| ELF の保護 | `-C relocation-model=pic`、`-C relro-level=full`、`-C link-arg=-Wl,-z,noexecstack` で PIE、Full RELRO と即時束縛、非実行スタックを使う。 | ELF ではないため対象外。両ホストは JIT を使わない。 |
-| 依存と環境 | Yocto の Cargo クラスの `--frozen` は `--locked` と `--offline` を兼ねる。`CARGO_NET_OFFLINE=true` と `CARGO_INCREMENTAL=0` を指定し、追加フラグとコンパイララッパーの環境変数は解除する。 | Cargo を使わず、チェックサムを固定したツールとターゲットライブラリから作る。 |
-| 静的検査 | Clippy で `dbg_macro`、`redundant_clone`、`unwrap_used`、`expect_used` を拒否する。 | タイミングの計算は Rust 単体試験で検査する。 |
+| ELF の保護 | `-C relocation-model=pic`、`-C relro-level=full`、`-C link-arg=-Wl,-z,relro,-z,now`、`-C link-arg=-Wl,-z,noexecstack` で PIE、Full RELRO と即時束縛、非実行スタックを使う。 | ELF ではないため対象外。両ホストは JIT を使わない。 |
+| リンク | `-C link-arg=-Wl,--as-needed` と `-C link-arg=-Wl,--gc-sections` で未使用の依存とセクションを除く。 | `-C link-arg=--gc-sections` と `-C link-arg=--strip-all` を使う。 |
+| エラー時の情報 | `-C force-frame-pointers=yes` と `-C symbol-mangling-version=v0` を指定する。`--remap-path-prefix` でソースの絶対パスを相対パスに置き換える。 | 同じパス置換を行う。公開する関数の名前とトラップは維持する。 |
+| 依存と環境 | Yocto の Cargo クラスの `--frozen` は `--locked` と `--offline` を兼ねる。`CARGO_NET_OFFLINE=true`、`CARGO_INCREMENTAL=0`、`CARGO_BUILD_JOBS=1` を指定し、追加フラグとコンパイララッパーの環境変数は解除する。 | Cargo を使わず、チェックサムを固定したツールとターゲットライブラリから作る。 |
+| 静的検査 | Rust の `unsafe_op_in_unsafe_fn` と Clippy の `arithmetic_side_effects`、`cast_possible_truncation`、`cast_sign_loss`、`dbg_macro`、`indexing_slicing`、`panic`、`redundant_clone`、`unwrap_used`、`expect_used` は違反をエラーにする。 | タイミングの計算は Rust 単体試験で検査する。 |
 
-共有 Wasm は Rust でコンパイルしたあと、Binaryen 133 の `wasm-opt --mvp-features -O4 --strip-debug` で最適化します。拡張命令は有効にしません。Linux の x86-64 と AArch64 用の Binaryen は、それぞれアーカイブの SHA-256 を固定します。製品には最適化した Wasm だけを収録します。
+共有 Wasm は Rust でコンパイルしたあと、Binaryen 133 の `wasm-opt --mvp-features -O4 --converge --strip-debug --strip-producers --strip-target-features` で最適化します。拡張命令を有効にせず、トラップが発生しないという仮定も使いません。Linux の x86-64 と AArch64 用の Binaryen は、それぞれアーカイブの SHA-256 を固定します。製品には最適化した Wasm だけを収録します。
 
 C の fortify、スタックカナリア、スタック衝突対策、分岐の二重化、レジスタの消去には、同等の安定版 Rust オプションがありません。`-Z stack-protector` などの nightly オプションや、内部 LLVM オプションでの代用は行いません。初期化と参照の検査は Rust の規則に従い、FFI は別途検査します。
 

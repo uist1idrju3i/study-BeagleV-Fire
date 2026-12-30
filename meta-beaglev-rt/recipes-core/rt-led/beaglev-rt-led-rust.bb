@@ -13,10 +13,13 @@ DEPENDS += "libgpiod systemd"
 RDEPENDS:${PN} += "beaglev-rt-led-wasm"
 SYSTEMD_SERVICE:${PN} = "beaglev-rt-led-unpinned-rust.service beaglev-rt-led-unpinned-wasmi.service"
 
-RUSTFLAGS:append = " -C relocation-model=pic -C relro-level=full -C link-arg=-Wl,-z,noexecstack"
+RUSTFLAGS:append = " -C relocation-model=pic -C relro-level=full -C link-arg=-Wl,-z,relro,-z,now -C link-arg=-Wl,-z,noexecstack \
+    -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--gc-sections -C force-frame-pointers=yes \
+    -C symbol-mangling-version=v0 --remap-path-prefix=${S}=."
 RUSTFLAGS:append:riscv64 = " -C target-cpu=sifive-u54"
 export CARGO_NET_OFFLINE = "true"
 export CARGO_INCREMENTAL = "0"
+export CARGO_BUILD_JOBS = "1"
 
 INHIBIT_PACKAGE_STRIP = "1"
 INHIBIT_PACKAGE_DEBUG_SPLIT = "1"

@@ -17,7 +17,9 @@ pub extern "C" fn finish(late: i64, elapsed: i64, period: i64) -> i64 {
     if late < 0 || elapsed < late || period < 1_000_000 {
         return -1;
     }
-    let missed = elapsed / period;
+    let Some(missed) = elapsed.checked_div(period) else {
+        return -1;
+    };
     let bin = (late / 10_000).min(100);
     (missed << 7) | bin
 }

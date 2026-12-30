@@ -23,6 +23,10 @@ const CAPACITY: usize = 4096;
 const CHIP: &str = "/dev/bv_rt_led_gpio";
 const GPIOD_LINE_DIRECTION_OUTPUT: i32 = 3;
 
+fn arithmetic_error() -> io::Error {
+    io::Error::other("RT LED time or counter overflow")
+}
+
 #[cfg(not(feature = "wasmi"))]
 const VARIANT: &str = "beaglev-rt-led-unpinned-rust";
 #[cfg(feature = "wasmi")]
@@ -102,7 +106,13 @@ impl Led {
         let consumer = CString::new(VARIANT)?;
         unsafe {
             let chip = GpioObject::new(gpiod_chip_open(path.as_ptr()), gpiod_chip_close)?;
-            if gpiod_chip_get_line_offset_from_name(chip.ptr(), LINE.1.as_ptr()) != LINE.0 as i32 {
+            if u32::try_from(gpiod_chip_get_line_offset_from_name(
+                chip.ptr(),
+                LINE.1.as_ptr(),
+            ))
+            .ok()
+                != Some(LINE.0)
+            {
                 return Err("unexpected GPIO line name or offset".into());
             }
             let settings = GpioObject::new(gpiod_line_settings_new(), gpiod_line_settings_free)?;
@@ -256,7 +266,10 @@ fn now_ns() -> io::Result<i64> {
         tv_nsec: 0,
     };
     checked(unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time) })?;
-    Ok(time.tv_sec * NS_PER_SEC + time.tv_nsec)
+    time.tv_sec
+        .checked_mul(NS_PER_SEC)
+        .and_then(|secs| secs.checked_add(time.tv_nsec))
+        .ok_or_else(arithmetic_error)
 }
 
 fn sleep_until(ns: i64) -> io::Result<()> {
@@ -299,29 +312,42 @@ impl Metrics {
         }
     }
 
-    fn record(&mut self, sample: Sample, bin: usize) {
-        self.rows[self.total % CAPACITY] = sample;
-        self.total += 1;
-        self.bins[bin] += 1;
+    fn record(&mut self, sample: Sample, bin: usize) -> io::Result<()> {
+        let total = self.total.checked_add(1).ok_or_else(arithmetic_error)?;
+        let row = self
+            .rows
+            .get_mut(self.total % CAPACITY)
+            .ok_or_else(arithmetic_error)?;
+        let count = self
+            .bins
+            .get_mut(bin)
+            .ok_or_else(|| io::Error::other("invalid histogram bin"))?;
+        *count = count.checked_add(1).ok_or_else(arithmetic_error)?;
+        *row = sample;
+        self.total = total;
+        Ok(())
     }
 
     fn export(&self, dir: &Path) -> io::Result<()> {
         let samples = CsvStage::new(dir, "samples", |f| {
             writeln!(f, "deadline_ns,late_ns,work_ns,missed")?;
             for i in self.total.saturating_sub(CAPACITY)..self.total {
-                let Sample(deadline, late, work, missed) = self.rows[i % CAPACITY];
+                let Sample(deadline, late, work, missed) =
+                    self.rows.get(i % CAPACITY).ok_or_else(arithmetic_error)?;
                 writeln!(f, "{deadline},{late},{work},{missed}")?;
             }
             Ok(())
         })?;
         let histogram = CsvStage::new(dir, "histogram", |f| {
             writeln!(f, "bin_start_ns,bin_end_ns,count")?;
+            let mut start = 0i64;
             for (i, count) in self.bins.iter().enumerate() {
-                let start = i as i64 * BIN_NS;
-                if i + 1 == BINS {
+                if i == BINS.saturating_sub(1) {
                     writeln!(f, "{start},,{count}")?;
                 } else {
-                    writeln!(f, "{start},{},{count}", start + BIN_NS)?;
+                    let end = start.checked_add(BIN_NS).ok_or_else(arithmetic_error)?;
+                    writeln!(f, "{start},{end},{count}")?;
+                    start = end;
                 }
             }
             Ok(())
@@ -379,21 +405,27 @@ fn run_cycles(
     let mut usec = 0_u64;
     let watchdog = unsafe { sd_watchdog_enabled(0, &mut usec) };
     if watchdog < 0 {
-        return Err(io::Error::from_raw_os_error(-watchdog).into());
+        return Err(io::Error::from_raw_os_error(
+            watchdog.checked_neg().ok_or_else(arithmetic_error)?,
+        )
+        .into());
     }
     let interval = i64::try_from(usec).unwrap_or(i64::MAX).saturating_mul(500);
     let period = 100 * NS_PER_MS;
-    let mut deadline = now_ns()? + period;
+    let mut deadline = now_ns()?.checked_add(period).ok_or_else(arithmetic_error)?;
     let mut next_notify = deadline;
     let mut active = 0;
-    let mut i = 0;
+    let mut i = 0u64;
     while !STOP.load(Relaxed) && (opts.iterations == 0 || i < opts.iterations) {
         sleep_until(deadline)?;
         if STOP.load(Relaxed) {
             break;
         }
         let start = now_ns()?;
-        let late = (start - deadline).max(0);
+        let late = start
+            .checked_sub(deadline)
+            .ok_or_else(arithmetic_error)?
+            .max(0);
         active = engine.flip(active)?;
         if !matches!(active, 0 | 1) {
             return Err("invalid LED state".into());
@@ -402,14 +434,20 @@ fn run_cycles(
             led.set(active)?;
         }
         let end = now_ns()?;
-        let result = engine.finish(late, end - deadline, period)?;
-        let bin = (result & 127) as usize;
+        let elapsed = end.checked_sub(deadline).ok_or_else(arithmetic_error)?;
+        let result = engine.finish(late, elapsed, period)?;
+        let bin = usize::try_from(result & 127)?;
         if result < 0 || bin >= BINS {
             return Err("invalid cycle result".into());
         }
         let missed = result >> 7;
-        metrics.record(Sample(deadline, late, end - start, missed), bin);
-        deadline += (missed + 1) * period;
+        let work = end.checked_sub(start).ok_or_else(arithmetic_error)?;
+        metrics.record(Sample(deadline, late, work, missed), bin)?;
+        deadline = missed
+            .checked_add(1)
+            .and_then(|cycles| cycles.checked_mul(period))
+            .and_then(|offset| deadline.checked_add(offset))
+            .ok_or_else(arithmetic_error)?;
         if i == 0 {
             notify(c"READY=1")?;
         }
@@ -417,7 +455,7 @@ fn run_cycles(
             notify(c"WATCHDOG=1")?;
             next_notify = end.saturating_add(interval);
         }
-        i += 1;
+        i = i.checked_add(1).ok_or_else(arithmetic_error)?;
     }
     Ok(())
 }
@@ -425,7 +463,9 @@ fn run_cycles(
 fn notify(state: &std::ffi::CStr) -> io::Result<()> {
     let result = unsafe { sd_notify(0, state.as_ptr()) };
     if result < 0 {
-        Err(io::Error::from_raw_os_error(-result))
+        Err(io::Error::from_raw_os_error(
+            result.checked_neg().ok_or_else(arithmetic_error)?,
+        ))
     } else {
         Ok(())
     }
@@ -482,5 +522,29 @@ fn main() -> std::process::ExitCode {
             eprintln!("{VARIANT}: {error}");
             std::process::ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn records_samples_and_preserves_metrics_on_error() -> io::Result<()> {
+        let mut metrics = Metrics::new();
+        let sample = Sample(100_000_000, 0, 0, 0);
+        assert_eq!(metrics.total, 0);
+        assert_eq!(metrics.bins.iter().sum::<u64>(), 0);
+        assert!(metrics.record(sample, BINS).is_err());
+        assert_eq!(metrics.total, 0);
+        assert_eq!(metrics.bins.iter().sum::<u64>(), 0);
+        metrics.record(sample, 0)?;
+        assert_eq!(metrics.total, 1);
+        assert_eq!(metrics.rows.first().map(|row| row.0), Some(sample.0));
+        assert_eq!(metrics.bins.first(), Some(&1));
+        metrics.total = usize::MAX;
+        assert!(metrics.record(sample, 0).is_err());
+        assert_eq!(metrics.bins.first(), Some(&1));
+        Ok(())
     }
 }
