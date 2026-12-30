@@ -1,0 +1,22 @@
+Subject: [PATCH] Honor the toolchain fortify level
+
+Let the product's compiler flags select the fortify level instead of
+redefining the macro in the Makefile.
+
+Upstream-Status: Inappropriate [distribution configuration]
+---
+ Makefile | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/Makefile b/Makefile
+--- a/Makefile
++++ b/Makefile
+@@ -1,6 +1,6 @@
+ CC ?= gcc
+ GIT_VERSION := "$(shell git describe --abbrev=6 --always --tags)"
+-AM_CFLAGS = -D_FILE_OFFSET_BITS=64 -D_FORTIFY_SOURCE=2 \
+-	    -DVERSION=\"$(GIT_VERSION)\"
++AM_CFLAGS = -D_FILE_OFFSET_BITS=64 \
++            -DVERSION=\"$(GIT_VERSION)\"
+ CFLAGS ?= -g -O2
+ objects = \

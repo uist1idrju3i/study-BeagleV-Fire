@@ -7,7 +7,9 @@ import re
 import sys
 
 
-PRODUCT = Path(__file__).resolve().parents[1] / "kas/product/beaglev-fire-rt.yml"
+ROOT = Path(__file__).resolve().parents[1]
+PRODUCT = ROOT / "kas/product/beaglev-fire-rt.yml"
+SYSTEMD_APPEND = ROOT / "meta-beaglev-rt/recipes-core/systemd/systemd_%.bbappend"
 REQUIRED = {"systemd": set("audit no-dns-fallback no-ntp-fallback pni-names pstore resolved seccomp zstd".split())}
 FORBIDDEN = {
     "systemd": set("timesyncd rfkill xkbcommon backlight binfmt hibernate hostnamed idn localed machined "
@@ -18,10 +20,11 @@ FORBIDDEN = {
     "glib-2.0": {"introspection"},
 }
 SETTINGS = {"nftables": ("PTEST_ENABLED", "0"), "glib-2.0": ("GI_DATA_ENABLED", "False")}
+SYSTEMD_DEPS = {"libseccomp", "libacl", "libzstd", "audit"}
 
 
 def variables(path):
-    return dict(re.findall(r'^\s*(?:export )?([\w:.-]+)\s*=\s*"([^"\n]*)"$', path.read_text(), re.MULTILINE))
+    return dict(re.findall(r'^\s*(?:export )?([\w:.${}-]+)\s*=\s*"([^"\n]*)"$', path.read_text(), re.MULTILINE))
 
 
 def need_tokens(source, key, actual, *, allowed=(), blocked=()):
@@ -35,6 +38,8 @@ def need_tokens(source, key, actual, *, allowed=(), blocked=()):
 
 def audit_product():
     env = variables(PRODUCT)
+    key = "RDEPENDS:${PN}:append:class-target:beaglev-fire"
+    need_tokens(SYSTEMD_APPEND, key, set(variables(SYSTEMD_APPEND).get(key, "").split()), allowed=SYSTEMD_DEPS)
     for package, forbidden in FORBIDDEN.items():
         add, remove = (f"PACKAGECONFIG:{op}:pn-{package}" for op in ("append", "remove"))
         appended = set(env.get(add, "").split())
@@ -55,6 +60,8 @@ def audit_environment(package, path):
         raise ValueError(f"{path}: PACKAGECONFIG is missing")
     need_tokens(path, "PACKAGECONFIG", set(env["PACKAGECONFIG"].split()),
                 allowed=REQUIRED.get(package, ()), blocked=FORBIDDEN[package])
+    if package == "systemd":
+        need_tokens(path, "RDEPENDS:systemd", set(env.get("RDEPENDS:systemd", "").split()), allowed=SYSTEMD_DEPS)
     if package in SETTINGS:
         key, value = SETTINGS[package]
         if env.get(key) != value:

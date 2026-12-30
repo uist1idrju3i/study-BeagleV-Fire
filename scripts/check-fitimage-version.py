@@ -7,8 +7,10 @@ import re
 import sys
 
 
-FIT_RECIPE = (Path(__file__).resolve().parents[1] /
-              "meta-beaglev-rt/recipes-kernel/linux/linux-yocto-fitimage.bbappend")
+ROOT = Path(__file__).resolve().parents[1]
+FIT_APPEND = "recipes-kernel/linux/linux-yocto-fitimage.bbappend"
+FIT_RECIPE = ROOT / "meta-beaglev-buildfix" / FIT_APPEND
+PRODUCT_RECIPE = ROOT / "meta-beaglev-rt" / FIT_APPEND
 INITRAMFS = {"INITRAMFS_IMAGE": "beaglev-verity-initramfs",
              "FIT_SUPPORTED_INITRAMFS_FSTYPES": "cpio.zst"}
 
@@ -29,10 +31,13 @@ def check_recipe():
         """PKGV = "${@bv_fitimage_kernel_version(d.getVar('PKGDATA_DIR'), d.getVar('KERNEL_PACKAGE_NAME'))}" """.strip(),
         'do_compile[depends] += "virtual/kernel:do_packagedata"',
         'do_compile[prefuncs] += "bv_require_fitimage_kernel_version"',
-        *(f'{name}:beaglev-fire = "{value}"' for name, value in INITRAMFS.items()),
     ):
         require(line in recipe.splitlines(), f"FIT recipe is missing: {line}")
     require("STAGING_KERNEL_BUILDDIR" not in recipe, "FIT version must not use the kernel shared workdir")
+    product = PRODUCT_RECIPE.read_text().splitlines()
+    for name, value in INITRAMFS.items():
+        line = f'{name}:beaglev-fire = "{value}"'
+        require(line in product, f"FIT product recipe is missing: {line}")
 
 
 def check_env(kernel_path, fit_path, strict):

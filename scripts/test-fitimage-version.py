@@ -11,7 +11,7 @@ import unittest
 
 CHECKER = Path(__file__).resolve().with_name("check-fitimage-version.py")
 RECIPE = (CHECKER.parents[1] /
-          "meta-beaglev-rt/recipes-kernel/linux/linux-yocto-fitimage.bbappend")
+          "meta-beaglev-buildfix/recipes-kernel/linux/linux-yocto-fitimage.bbappend")
 ABI = "6.18.54-rt"
 
 

@@ -13,11 +13,17 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCT = ROOT / "kas/product/beaglev-fire-rt.yml"
 FRAGMENT = ROOT / "meta-beaglev-rt/recipes-kernel/linux/files/bv-hardening.cfg"
-FLAGS = {
-    "lcl_maybe_fortify": "-D_FORTIFY_SOURCE=3",
-    "SECURITY_STACK_PROTECTOR:append:class-target": "-fstack-clash-protection",
-    "TARGET_CFLAGS:append:class-target:riscv64": "-mtune=sifive-5-series",
-}
+FORTIFY = "-D_FORTIFY_SOURCE=3"
+STACK_CLASH = "-fstack-clash-protection"
+FLEX = "-fstrict-flex-arrays=3"
+HARDCFR = "-fharden-control-flow-redundancy"
+C_FLAGS = ("-mtune=sifive-5-series", "-ftrivial-auto-var-init=zero", FLEX)
+CXX_FLAGS = ("-D_GLIBCXX_ASSERTIONS",)
+COMMON_FLAGS = ("-fzero-call-used-regs=used-gpr", "-fharden-compares", "-fharden-conditional-branches",
+                HARDCFR, "-fstrub=relaxed")
+REMOVALS = {"glibc": {"CFLAGS": HARDCFR, "CXXFLAGS": HARDCFR},
+            "busybox": {"CFLAGS": FLEX}, "acl": {"CFLAGS": FLEX}}
+LTO_EXCLUSIONS = ("apparmor", "e2fsprogs", "mmc-utils")
 ENABLED = {
     "CGROUPS", "BLK_CGROUP", "BLK_CGROUP_IOCOST", "CGROUP_PIDS", "MEMCG",
     "DEBUG_WX", "RANDOMIZE_KSTACK_OFFSET", "RANDOMIZE_KSTACK_OFFSET_DEFAULT",
@@ -32,17 +38,54 @@ def assignments(text):
     return dict(re.findall(r'^\s*(?:export )?([\w:-]+)\s*=\s*"([^"\n]*)"$', text, re.MULTILINE))
 
 
+def require_flags(path, actual, required, forbidden=()):
+    tokens = set(re.findall(r"[^\s'\"]+", actual))
+    for flag in required:
+        if flag not in tokens:
+            raise ValueError(f"{path}: missing {flag}")
+    for flag in forbidden:
+        if flag in tokens:
+            raise ValueError(f"{path}: excluded flag {flag} is enabled")
+
+
 def audit_flags(path, *, resolved=False):
-    settings = assignments(path.read_text())
-    flags = {flag: settings.get(key, "") for key, flag in FLAGS.items()}
+    config = path.read_text()
+    settings = assignments(config)
     if resolved:
         if settings.get("MACHINE") != "beaglev-fire":
             raise ValueError(f"{path}: expected a BeagleV-Fire target environment")
-        effective = " ".join(settings.get(key, "") for key in ("TARGET_CC_ARCH", "CFLAGS", "CPPFLAGS"))
-        flags = dict.fromkeys(FLAGS.values(), effective)
-    for flag, actual in flags.items():
-        if flag not in set(re.findall(r"[^\s'\"]+", actual)):
-            raise ValueError(f"{path}: missing {flag}")
+        recipe = settings.get("PN", "")
+        exclusions = REMOVALS.get(recipe, {})
+        security = tuple(flag for flag in (FORTIFY, STACK_CLASH)
+                         if recipe not in {"glibc", "glibc-testsuite", "gcc-runtime", "grub", "grub-efi"}
+                         and not (flag == FORTIFY and settings.get("OPTLEVEL") == "-O0"))
+        for variable, flags in (("CFLAGS", C_FLAGS), ("CXXFLAGS", CXX_FLAGS)):
+            excluded = exclusions.get(variable)
+            required = [flag for flag in (*flags, *COMMON_FLAGS, *security) if flag != excluded]
+            if variable not in settings:
+                raise ValueError(f"{path}: missing {variable}")
+            effective = " ".join(settings.get(key, "") for key in ("TARGET_CC_ARCH", variable, "CPPFLAGS"))
+            require_flags(path, effective, required, (excluded,) if excluded else ())
+        require_flags(path, settings.get("DISTRO_FEATURES", ""), ("lto",))
+        if recipe in LTO_EXCLUSIONS and settings.get("LTO") != "":
+            raise ValueError(f"{path}: LTO must be disabled for {recipe}")
+        return
+
+    require_flags(path, settings.get("lcl_maybe_fortify", ""), (FORTIFY,))
+    require_flags(path, settings.get("SECURITY_STACK_PROTECTOR:append:class-target", ""), (STACK_CLASH,))
+    require_flags(path, settings.get("BV_TARGET_HARDENING_FLAGS", ""), COMMON_FLAGS)
+    for variable, flags in (("CFLAGS", C_FLAGS), ("CXXFLAGS", CXX_FLAGS)):
+        require_flags(path, settings.get(f"TARGET_{variable}:append:class-target:riscv64", ""),
+                      (*flags, "${BV_TARGET_HARDENING_FLAGS}"))
+    for recipe, flags in REMOVALS.items():
+        for variable, flag in flags.items():
+            require_flags(path, settings.get(f"TARGET_{variable}:remove:class-target:riscv64:pn-{recipe}", ""), (flag,))
+    if "require conf/distro/include/lto.inc" not in {line.strip() for line in config.splitlines()}:
+        raise ValueError(f"{path}: LTO include is missing")
+    require_flags(path, settings.get("DISTRO_FEATURES:append", ""), ("lto",))
+    for recipe in LTO_EXCLUSIONS:
+        if settings.get(f"LTO:pn-{recipe}") != "":
+            raise ValueError(f"{path}: LTO must be disabled for {recipe}")
 
 
 def audit_kconfig(path, *, resolved=False):
