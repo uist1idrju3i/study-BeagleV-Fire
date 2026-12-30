@@ -104,7 +104,7 @@ dm-verity は信頼済みのルートハッシュに対してルートファイ�
 | — | 先頭領域 | 0 MiB | 4 MiB | 保護 MBR、主 GPT（Primary GPT）、最初の区画までの境界調整用の余白。 |
 | 1 | `bv-boot` | 4 MiB | 64 MiB | FAT の `/boot`。起動スクリプトを含む。 |
 | 2 | `bv-hss` | 68 MiB | 8 MiB | HSS が読む `payload.bin`。 |
-| — | 区画間の余白 | 76 MiB | 4 MiB | `bv-hss` の直後から `bv-env` の直前までの未割当て領域（76–80 MiB）。 |
+| — | 区画間の余白 | 76 MiB | 4 MiB | `bv-hss` と、80 MiB（`0x5000000`）に固定した `bv-env` を分ける未割当て領域。現行構成では用途を割り当てていない。 |
 | 3 | `bv-env` | 80 MiB | 4 MiB | U-Boot の主環境は 80 MiB（`0x5000000`）、副環境は 81 MiB（`0x5100000`）から各 8 KiB。位置は eMMC の先頭からのオフセット。 |
 | 4 | `bv-boot-a` | 84 MiB | 64 MiB | A の FIT。 |
 | 5 | `bv-root-a` | 148 MiB | 2048 MiB | A の SquashFS と FEC データ。 |
