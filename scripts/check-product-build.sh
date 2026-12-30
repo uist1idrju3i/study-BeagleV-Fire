@@ -40,6 +40,9 @@ if [[ ${1:-} == --collect ]]; then
     capture virtual/kernel kernel 'MACHINE|DISTRO|KERNEL_PACKAGE_NAME|KERNEL_VERSION|LINUX_VERSION|FIT_KERNEL_COMP_ALG|FIT_KERNEL_COMP_ALG_EXTENSION'
     capture linux-yocto-fitimage fit 'MACHINE|DISTRO|KERNEL_PACKAGE_NAME|PKGV|KERNEL_ARTIFACT_NAME|KERNEL_FIT_NAME|INITRAMFS_IMAGE|FIT_SUPPORTED_INITRAMFS_FSTYPES|FIT_HASH_ALG'
     capture systemd systemd 'MACHINE|PN|PACKAGECONFIG|RDEPENDS:systemd|CFLAGS|CXXFLAGS|CPPFLAGS|TARGET_CC_ARCH|DISTRO_FEATURES|OPTLEVEL'
+    for recipe in glibc busybox acl; do
+        capture "$recipe" "$recipe" 'MACHINE|PN|CFLAGS|CXXFLAGS|CPPFLAGS|TARGET_CC_ARCH|DISTRO_FEATURES|OPTLEVEL'
+    done
     for recipe in nftables btrfs-tools dbus glib-2.0; do
         capture "$recipe" "$recipe" 'MACHINE|PN|PACKAGECONFIG|PTEST_ENABLED|GI_DATA_ENABLED'
     done
@@ -76,6 +79,7 @@ for variant in dev release; do
         --systemd-env "$out/systemd.env" --nftables-env "$out/nftables.env" \
         --btrfs-tools-env "$out/btrfs-tools.env" --dbus-env "$out/dbus.env" --glib-2.0-env "$out/glib-2.0.env" \
         --apparmor-env "$out/apparmor.env" --cryptsetup-env "$out/cryptsetup.env"
-    python3 scripts/check-build-hardening.py --env "$out/systemd.env"
+    python3 scripts/check-build-hardening.py --env "$out/systemd.env" \
+        --recipe-env glibc "$out/glibc.env" --recipe-env busybox "$out/busybox.env" --recipe-env acl "$out/acl.env"
 done
 python3 scripts/check-image-packages.py requests "$work/dev/image.env" "$work/release/image.env"

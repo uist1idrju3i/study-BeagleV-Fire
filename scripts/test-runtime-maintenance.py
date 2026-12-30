@@ -17,6 +17,13 @@ class BootMetricsTest(unittest.TestCase):
             systemctl = Path(directory) / "systemctl"
             systemctl.write_text(
                 '#!/bin/sh\n'
+                'if [ "$#" -eq 3 ]; then\n'
+                '    [ "$1" = --no-pager ] && [ "$2" = show ] || exit 2\n'
+                '    [ "$3" = --property=KernelTimestampMonotonic,InitRDTimestampMonotonic,UserspaceTimestampMonotonic,FinishTimestampMonotonic ] || exit 2\n'
+                '    [ "${BV_FAIL_MANAGER:-}" != yes ] || exit 4\n'
+                '    printf "KernelTimestampMonotonic=0\\nInitRDTimestampMonotonic=0\\nUserspaceTimestampMonotonic=456\\nFinishTimestampMonotonic=789\\n"\n'
+                '    exit 0\n'
+                'fi\n'
                 '[ "$1" = --no-pager ] && [ "$2" = show ] && [ "$4" = -- ] || exit 2\n'
                 'case "$3" in --property=*ActiveEnterTimestampMonotonic*) ;; *) exit 2;; esac\n'
                 '[ "$5" != "${BV_FAIL_UNIT:-}" ] || exit 3\n'
@@ -30,6 +37,9 @@ class BootMetricsTest(unittest.TestCase):
             env = {**os.environ, "PATH": directory + ":" + os.environ["PATH"]}
             result = subprocess.run(command, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
+            phases = ("KernelTimestampMonotonic=0\nInitRDTimestampMonotonic=0\n"
+                      "UserspaceTimestampMonotonic=456\nFinishTimestampMonotonic=789\n")
+            self.assertTrue(result.stdout.startswith(phases + "unit=data.mount\n"))
             self.assertIn("unit=beaglev-rt-led.service\nLoadState=loaded\nActiveEnterTimestampMonotonic=12345\n",
                           result.stdout)
             self.assertIn("unit=bv-rauc-mark-good.service\n", result.stdout)
@@ -37,7 +47,10 @@ class BootMetricsTest(unittest.TestCase):
             self.assertIn("unit=unbound.service\nLoadState=loaded\nActiveEnterTimestampMonotonic=0\n", result.stdout)
             failure = subprocess.run(command, env={**env, "BV_FAIL_UNIT": "data.mount"},
                                      capture_output=True, text=True)
-            self.assertEqual((failure.returncode, failure.stdout), (3, "unit=data.mount\n"))
+            self.assertEqual((failure.returncode, failure.stdout), (3, phases + "unit=data.mount\n"))
+            failure = subprocess.run(command, env={**env, "BV_FAIL_MANAGER": "yes"},
+                                     capture_output=True, text=True)
+            self.assertEqual((failure.returncode, failure.stdout), (4, ""))
 
 
 class SquashfsSortTest(unittest.TestCase):
@@ -53,7 +66,7 @@ class SquashfsSortTest(unittest.TestCase):
             (root / "escape").symlink_to(outside)
             order, output = base / "order", base / "sort"
             command = [sys.executable, CORE.parent / "scripts/bv-squashfs-sort.py", root, order, output]
-            order.write_text("/first file\n/second\n/second\n/absent\n/escape\n")
+            order.write_text("/first file\n!/second\n/second\n/absent\n/escape\n")
             subprocess.run(command, capture_output=True, check=True)
             self.assertEqual(output.read_text(), f"{root}/first\\ file 32767\n{root}/second 32766\n")
             order.write_text("# no matching files\n/absent\n")
@@ -63,6 +76,13 @@ class SquashfsSortTest(unittest.TestCase):
             result = subprocess.run(command, capture_output=True, text=True)
             self.assertEqual(result.returncode, 1)
             self.assertIn("expected an absolute rootfs path", result.stderr)
+            for lines, path in (("!/absent\n", "/absent"), ("/absent\n!/absent\n", "/absent"),
+                                ("!/escape\n", "/escape")):
+                with self.subTest(lines=lines):
+                    order.write_text(lines)
+                    result = subprocess.run(command, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(f"required read-order file is missing or unsafe: {path}", result.stderr)
 
 
 class StorageBootHealthTest(unittest.TestCase):
@@ -196,7 +216,7 @@ class ZramTest(unittest.TestCase):
 class VerityInitTest(unittest.TestCase):
     root_uuid = "4B7F3BFA-5D2C-40F2-8140-EB76BCC0E478"
     hash_uuid = "ec6f3b25-133d-488f-80cc-1ba741ceb5ce"
-    digest = "a" * 64
+    digest = "a" * 32
 
     def parse_slot(self, *args):
         script = (CORE / "storage/files/bv-verity-init").read_text()

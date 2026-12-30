@@ -7,19 +7,25 @@ import sys
 
 
 def sort_entries(root, order):
-    seen = set()
+    seen = {}
     for raw in order:
         name = raw.strip()
         if not name or name.startswith("#"):
             continue
-        path = PurePosixPath(name)
+        required = name.startswith("!")
+        path = PurePosixPath(name[1:] if required else name)
         if not path.is_absolute() or len(path.parts) < 2 or ".." in path.parts:
             raise ValueError(f"expected an absolute rootfs path: {name}")
-        if path in seen:
-            continue
-        seen.add(path)
         source = root.joinpath(*path.parts[1:])
-        if source.is_symlink() or not source.is_file() or not source.resolve().is_relative_to(root):
+        if path in seen:
+            if required and not seen[path]:
+                raise ValueError(f"required read-order file is missing or unsafe: {path}")
+            continue
+        usable = not source.is_symlink() and source.is_file() and source.resolve().is_relative_to(root)
+        seen[path] = usable
+        if not usable:
+            if required:
+                raise ValueError(f"required read-order file is missing or unsafe: {path}")
             continue
         priority = 32768 - len(seen)
         if priority <= 0:
@@ -31,7 +37,7 @@ def sort_entries(root, order):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    parser.add_argument("order", type=Path, help="absolute rootfs paths, earliest reads first")
+    parser.add_argument("order", type=Path, help="absolute rootfs paths, earliest reads first; ! marks required files")
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     try:

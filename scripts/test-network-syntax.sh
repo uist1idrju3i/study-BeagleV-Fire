@@ -6,8 +6,27 @@ network="$root/meta-beaglev-rt/recipes-core/network/files"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
-sudo -n unshare --net -- nft -c -f "$network/bv-firewall.nft"
-printf '%s\n' 'Firewall: nft checked bv-firewall.nft in an isolated network namespace'
+if unshare -rn -- true 2>/dev/null; then
+    set -- unshare -rn --
+elif sudo -n unshare -n -- true 2>/dev/null; then
+    set -- sudo -n unshare -n --
+else
+    printf '%s\n' 'Firewall: skipped; cannot create an isolated network namespace' >&2
+    set --
+fi
+if [ "$#" -gt 0 ]; then
+    "$@" sh -eu -c '
+        nft -c -f "$1"
+        nft -f "$1"
+        nft -f "$1"
+        for chain in input forward output; do
+            nft list chain inet bv_firewall "$chain" | grep -Fq "policy drop"
+        done
+        nft list set inet bv_firewall ssh_v4 | grep -Fq "type ipv4_addr"
+        nft list set inet bv_firewall ssh_v6 | grep -Fq "type ipv6_addr"
+    ' -- "$network/bv-firewall.nft"
+    printf '%s\n' 'Firewall: dual-stack rules applied twice in an isolated network namespace'
+fi
 
 sshd=${SSHD:-$(command -v sshd)}
 ssh-keygen -q -t ecdsa -b 521 -N '' -f "$work/host-key"
