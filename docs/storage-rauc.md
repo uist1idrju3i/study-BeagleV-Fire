@@ -42,6 +42,21 @@ sudo ./scripts/bv-emmc-provision --device /dev/mmcblk0 --image factory.wic --bma
 
 上記は検査のみです。表示された対象デバイスを確認し、同じコマンドに `--erase` を加えると既存の内容を上書きします。信頼できる同一ビルドの `.wic` と `.wic.bmap` を使ってください。完了後にバックアップ GPT を eMMC の末尾へ移し、未割当て領域を discard します。これは安全なデータ消去を保証する操作ではありません。
 
+### bv-emmc-provision の処理
+
+`scripts/bv-emmc-provision` は受け取った引数を `scripts/bv_emmc.py` に渡します。通常実行では次の表の 1–3 だけを行い、対象には書き込みません。手順 4 以降を実行するのは管理者権限で `--erase` を指定した場合だけです。
+
+| 順序 | 処理 |
+|---|---|
+| 1. Wic の検査 | `sgdisk --verify` と `sfdisk --json` で GPT を読み、10 区画の名前・位置・サイズ、HSS 区画の種別、バックアップ GPT の位置を照合します。 |
+| 2. eMMC の検査 | デバイスを開いて排他ロックを取り、書込み可能な 16 GB のネイティブ eMMC であることを確認します。論理セクターは 512 B が条件です。使用中のマウントやスワップ、上位のブロックデバイスがないこと、discard が可能で未割当て末尾が 512 MiB 以上あることも確認します。 |
+| 3. bmap と対象の照合 | bmap 自体と記録された Wic の各範囲を SHA-256 で照合し、未マップ範囲を求めます。`--cid` を指定した場合は eMMC の CID も照合します。チェックサムは配布元の認証ではありません。 |
+| 4. 書込み | bmaptool が飛ばす範囲を先にゼロで埋めてから、`bmaptool copy` でマップ済みの範囲を書き込みます。書込み先は最初に開いたデバイスを指すファイル記述子のパスです。 |
+| 5. GPT の再検査 | `sgdisk --move-second-header` でバックアップ GPT を実デバイスの末尾に移します。同期した後、ヘッダーと区画配列の CRC、全区画の配置、未割当て領域のサイズを確認します。 |
+| 6. 末尾の処理 | デバイスが使用中でないことを再確認し、GPT と区画を除いた、境界のそろった未割当て末尾だけを `blkdiscard` で解放します。これにより、eMMC コントローラーがウェアレベリングに使える空きブロックを確保しやすくなります。同期後にバックアップ GPT をもう一度検査します。 |
+
+検査やコマンドが失敗すると処理を打ち切ります。書込み開始後の失敗で元の内容に戻る仕組みはありません。
+
 ## 更新と起動確認
 
 ```sh
@@ -80,20 +95,28 @@ dm-verity は信頼済みのルートハッシュに対してルートファイ�
 
 ## eMMC の区画
 
-[Wic の設定](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/storage/wic/beaglev-fire-emmc-ab.wks.in)で指定した固定サイズです。[区画と更新の図](diagrams/05-storage-ab-rauc-layout.drawio.svg)と合わせて参照してください。
+[Wic の設定](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/storage/wic/beaglev-fire-emmc-ab.wks.in)で区画ごとの固定サイズを指定します。次の図は区画の配置と RAUC の更新経路を示します。
 
-| 番号 | GPT パーティション名 | 容量 | 内容 |
-|---|---|---:|---|
-| 1 | `bv-boot` | 64 MiB | FAT の `/boot`。起動スクリプトを含む。 |
-| 2 | `bv-hss` | 8 MiB | HSS が読む `payload.bin`。 |
-| 3 | `bv-env` | 4 MiB | 80 MiB 地点から U-Boot の主・副環境を保持する。 |
-| 4 | `bv-boot-a` | 64 MiB | A の FIT。 |
-| 5 | `bv-root-a` | 2048 MiB | A の SquashFS と FEC データ。 |
-| 6 | `bv-verity-a` | 64 MiB | A の dm-verity ハッシュツリー。 |
-| 7 | `bv-boot-b` | 64 MiB | B の FIT。 |
-| 8 | `bv-root-b` | 2048 MiB | B の SquashFS と FEC データ。 |
-| 9 | `bv-verity-b` | 64 MiB | B の dm-verity ハッシュツリー。 |
-| 10 | `bv-data` | 9200 MiB | A/B が共有する Btrfs の `/data`。 |
+![eMMC の区画と RAUC 更新](diagrams/05-storage-ab-rauc-layout.drawio.svg)
+
+| 番号 | 区画名・領域 | 開始位置 | 容量 | 内容 |
+|---|---|---:|---:|---|
+| — | 先頭領域 | 0 MiB | 4 MiB | 保護 MBR、主 GPT（Primary GPT）、最初の区画までの境界調整用の余白。 |
+| 1 | `bv-boot` | 4 MiB | 64 MiB | FAT の `/boot`。起動スクリプトを含む。 |
+| 2 | `bv-hss` | 68 MiB | 8 MiB | HSS が読む `payload.bin`。 |
+| — | 区画間の余白 | 76 MiB | 4 MiB | `bv-hss` と、80 MiB（`0x5000000`）に固定した `bv-env` を分ける未割当て領域。現行構成では用途を割り当てていない。 |
+| 3 | `bv-env` | 80 MiB | 4 MiB | U-Boot の主環境は 80 MiB（`0x5000000`）、副環境は 81 MiB（`0x5100000`）から各 8 KiB。位置は eMMC の先頭からのオフセット。 |
+| 4 | `bv-boot-a` | 84 MiB | 64 MiB | A の FIT。 |
+| 5 | `bv-root-a` | 148 MiB | 2048 MiB | A の SquashFS と FEC データ。 |
+| 6 | `bv-verity-a` | 2196 MiB | 64 MiB | A の dm-verity ハッシュツリー。 |
+| 7 | `bv-boot-b` | 2260 MiB | 64 MiB | B の FIT。 |
+| 8 | `bv-root-b` | 2324 MiB | 2048 MiB | B の SquashFS と FEC データ。 |
+| 9 | `bv-verity-b` | 4372 MiB | 64 MiB | B の dm-verity ハッシュツリー。 |
+| 10 | `bv-data` | 4436 MiB | 9200 MiB | A/B が共有する Btrfs の `/data`。 |
+| — | 未割当て末尾 | 13636 MiB | 512 MiB 以上 | `bv-data` の直後からバックアップ GPT の手前まで。初期書込み時の discard で、eMMC がウェアレベリングに使える空き領域を確保しやすくする。 |
+| — | バックアップ GPT | 総セクター数 − 33 | 16.5 KiB | 最終 33 セクターに区画配列とヘッダーを置く。論理セクターは 512 B。 |
+
+10 区画の開始位置はすべて 4 MiB 境界にそろえます。Wic では `--align 4096`（KiB）を指定し、`bv-env` だけは `--offset=80M` で開始位置を固定します。境界をそろえる目的は、フラッシュの消去単位をまたぐ書込みを減らし、書込み増幅を抑えることです。実際の消去単位と効果は eMMC の実装に依存します。
 
 A と B の初期内容は同じスロット成果物です。RAUC が更新するのは非稼働側の 3 区画です。dm-verity のハッシュは既存の `md5`、FEC は 24 roots、FIT には `crc32` と LZ4 を使います。これらを署名の代わりにはしません。更新用バンドルには ML-DSA-87 / SHA-512 の CMS 署名を使います。
 
