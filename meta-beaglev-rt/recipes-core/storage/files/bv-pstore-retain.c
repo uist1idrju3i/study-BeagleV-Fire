@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
-#define _XOPEN_SOURCE 700
+#define _GNU_SOURCE
 
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
+#include <linux/openat2.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/statvfs.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 enum { FILE_LIMIT = 64, BYTE_LIMIT = 16 * 1024 * 1024 };
@@ -124,6 +126,62 @@ static int pending_records(const char *path)
     return result;
 }
 
+static int remove_empty_dirs(int fd, dev_t device)
+{
+    DIR *directory = fdopendir(fd);
+    if (!directory) {
+        int error = errno;
+        close(fd);
+        errno = error;
+        return -1;
+    }
+    int result = -1;
+    for (;;) {
+        errno = 0;
+        struct dirent *entry = readdir(directory);
+        if (!entry) {
+            result = errno ? -1 : 0;
+            break;
+        }
+        const char *name = entry->d_name;
+        if (!strcmp(name, ".") || !strcmp(name, ".."))
+            continue;
+        struct stat st;
+        if (fstatat(fd, name, &st, AT_SYMLINK_NOFOLLOW) < 0) {
+            if (errno == ENOENT)
+                continue;
+            break;
+        }
+        if (!S_ISDIR(st.st_mode) || st.st_dev != device)
+            continue;
+        const struct open_how how = {
+            .flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC,
+            .resolve = RESOLVE_NO_XDEV | RESOLVE_BENEATH,
+        };
+        int child = syscall(SYS_openat2, fd, name, &how, sizeof(how));
+        if (child < 0) {
+            if (errno == ENOENT || errno == ENOTDIR || errno == ELOOP || errno == EXDEV)
+                continue;
+            break;
+        }
+        struct stat opened;
+        if (fstat(child, &opened) < 0 || opened.st_dev != st.st_dev || opened.st_ino != st.st_ino) {
+            close(child);
+            errno = EAGAIN;
+            break;
+        }
+        if (remove_empty_dirs(child, device) < 0)
+            break;
+        if (unlinkat(fd, name, AT_REMOVEDIR) < 0 &&
+            errno != ENOTEMPTY && errno != EEXIST && errno != ENOENT && errno != ENOTDIR && errno != EBUSY)
+            break;
+    }
+    int saved = errno;
+    closedir(directory);
+    errno = saved;
+    return result;
+}
+
 static int prune_archive(int archive, int prepare)
 {
     if (fchdir(archive) < 0 || nftw(".", collect_record, 16, FTW_PHYS | FTW_MOUNT) != 0)
@@ -148,7 +206,11 @@ static int prune_archive(int archive, int prepare)
             return -1;
         total -= (uintmax_t)records[i].stat.st_size;
     }
-    return 0;
+    struct stat st;
+    if (fstat(archive, &st) < 0)
+        return -1;
+    int fd = dup(archive);
+    return fd < 0 ? -1 : remove_empty_dirs(fd, st.st_dev);
 }
 
 int main(int argc, char **argv)

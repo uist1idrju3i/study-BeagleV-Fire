@@ -1,0 +1,24 @@
+#include <tunables/global>
+
+profile bv-network-drops flags=(attach_disconnected) {
+  #include <abstractions/base>
+
+  @LIBEXECDIR@/bv-network-drops rix,
+  /{,usr/}bin/{sh,dash,bash,ash,busybox,busybox.nosuid,busybox.suid} ix,
+  /{,usr/}bin/{awk,gawk,mawk,mktemp,mv,rm} ix,
+  /{,usr/}bin/{mktemp,mv,rm}.coreutils ix,
+
+  @{PROC}/net/{snmp,snmp6} r,
+  @{PROC}/@{pid}/net/{snmp,snmp6} r,
+  /sys/bus/platform/devices/20110000.ethernet/net/ r,
+  /sys/devices/platform/**/20110000.ethernet/net/ r,
+  /sys/devices/platform/**/20110000.ethernet/net/*/statistics/ r,
+  /sys/devices/platform/**/20110000.ethernet/net/*/statistics/{rx_dropped,rx_fifo_errors,rx_over_errors} r,
+
+  owner /run/beaglev-network-drops/ r,
+  owner /run/beaglev-network-drops/counters rw,
+  owner /run/beaglev-network-drops/counters.?????? rw,
+  owner /run/private/beaglev-network-drops/ r,
+  owner /run/private/beaglev-network-drops/counters rw,
+  owner /run/private/beaglev-network-drops/counters.?????? rw,
+}

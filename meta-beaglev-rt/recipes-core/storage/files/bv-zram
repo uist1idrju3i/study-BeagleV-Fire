@@ -10,8 +10,11 @@ case "$1" in
         size=$(cat /sys/block/zram0/disksize)
         if ! {
             if [ "$size" -eq 0 ]; then
-                printf '%s\n' zstd > /sys/block/zram0/comp_algorithm &&
-                    printf '%s\n' 536870912 > /sys/block/zram0/disksize
+                size=$(awk '$1 == "MemTotal:" && $2 ~ /^[0-9]+$/ && $2 > 0 && $3 == "kB" {
+                    printf "%.0f\n", $2 * 512; found = 1; exit
+                } END { if (!found) exit 1 }' /proc/meminfo) &&
+                    printf '%s\n' zstd > /sys/block/zram0/comp_algorithm &&
+                    printf '%s\n' "$size" > /sys/block/zram0/disksize
             fi &&
                 mkswap /dev/zram0 && swapon -p 100 /dev/zram0
         }; then

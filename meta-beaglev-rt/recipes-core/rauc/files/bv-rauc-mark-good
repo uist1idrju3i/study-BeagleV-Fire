@@ -86,17 +86,19 @@ printf '%s\n' "$table" | awk -v root="$slot_root" -v hash="$slot_hash" '
 findmnt -rne --mountpoint /data --source PARTLABEL=bv-data --types btrfs --options rw >/dev/null ||
     fail data expected_writable_btrfs
 
-for service in rauc.service systemd-networkd.service unbound.service chronyd.service sshd.socket beaglev-rt-led.service; do
+for service in rauc.service systemd-networkd.service unbound.service chronyd.service sshd.service beaglev-rt-led.service; do
     systemctl is-active --quiet "$service" || fail "$service" not_active
 done
 
 for attempt in 1 2 3; do
-    if output=$(rauc status mark-good 2>&1); then
+    if output=$(timeout --foreground -s KILL 5s rauc status mark-good 2>&1); then
         [ -z "$output" ] || printf '%s\n' "$output"
         break
+    else
+        status=$?
     fi
-    printf '%s\n' "$output" >&2
-    transient_error "$output" || fail rauc mark_good_command_failed
+    [ -z "$output" ] || printf '%s\n' "$output" >&2
+    [ "$status" -eq 124 ] || transient_error "$output" || fail rauc mark_good_command_failed
     [ "$attempt" -lt 3 ] || fail rauc transient_retries_exhausted
     sleep 1
 done

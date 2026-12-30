@@ -1,2 +1,2 @@
 [Slice]
-AllowedCPUs=3
+AllowedCPUs=0-3

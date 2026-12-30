@@ -31,6 +31,7 @@ IMAGE_INSTALL += " \
     irqbalance \
     tmux \
     mmc-utils \
+    kexec \
     os-release \
 "
 IMAGE_INSTALL:append = " libseccomp ncurses-terminfo-base"

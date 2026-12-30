@@ -3,21 +3,37 @@ header:
   includes:
     - kas/yocto/wrynose.yml
     - kas/bsp/mchp.yml
+    - kas/buildfix.yml
     - kas/product/rauc.yml
 
 machine: beaglev-fire
 distro: mchp-distro
 
 repos:
+  meta-security:
+    path: layers/meta-security
+    url: https://git.yoctoproject.org/meta-security.git
+    commit: 3b3a25cf5d2dc252815b182daa0dbd6c9fb65d91
+    layers:
+      .:
   meta-beaglev-rt:
     layers:
       meta-beaglev-rt:
 
 local_conf_header:
   beaglev-rt: |
-    DISTRO_FEATURES:append = " ipv6 systemd-resolved rauc"
+    require conf/distro/include/lto.inc
+    DISTRO_FEATURES:append = " ipv6 systemd-resolved rauc lto apparmor"
+    SKIP_META_SECURITY_SANITY_CHECK = "1"
+    LTO:pn-apparmor = ""
+    LTO:pn-e2fsprogs = ""
+    LTO:pn-mmc-utils = ""
     PACKAGECONFIG:remove:pn-systemd = "timesyncd rfkill xkbcommon backlight binfmt hibernate hostnamed idn localed machined nss-mymachines quotacheck timedated userdb vconsole"
-    PACKAGECONFIG:append:pn-systemd = " audit no-dns-fallback no-ntp-fallback pni-names pstore resolved seccomp zstd"
+    PACKAGECONFIG:append:pn-systemd = " apparmor coredump default-compression-zstd audit no-dns-fallback no-ntp-fallback pni-names pstore resolved seccomp zstd"
+    PACKAGECONFIG:remove:pn-cryptsetup:class-target = "cryptsetup integritysetup luks2-reencryption ssh-token"
+    PACKAGECONFIG:remove:pn-apparmor = "python aa-decode"
+    SYSTEMD_AUTO_ENABLE:pn-apparmor = "disable"
+    PACKAGECONFIG:pn-openssh = "systemd-sshd-service-mode hostkey-ecdsa"
     PACKAGECONFIG:remove:pn-nftables = "python readline json"
     PTEST_ENABLED:pn-nftables = "0"
     PACKAGECONFIG:remove:pn-btrfs-tools = "python convert zoned"
@@ -27,7 +43,13 @@ local_conf_header:
     MCHP_FEATURES:remove = "mchp-autoresize"
     lcl_maybe_fortify = "${@oe.utils.conditional('OPTLEVEL','-O0','','${OPTLEVEL} -D_FORTIFY_SOURCE=3',d)}"
     SECURITY_STACK_PROTECTOR:append:class-target = " -fstack-clash-protection"
-    TARGET_CFLAGS:append:class-target:riscv64 = " -mtune=sifive-5-series"
+    BV_TARGET_HARDENING_FLAGS = "-fzero-call-used-regs=used-gpr -fharden-compares -fharden-conditional-branches -fharden-control-flow-redundancy -fstrub=relaxed"
+    TARGET_CFLAGS:append:class-target:riscv64 = " -mtune=sifive-5-series -ftrivial-auto-var-init=zero -fstrict-flex-arrays=3 ${BV_TARGET_HARDENING_FLAGS}"
+    TARGET_CXXFLAGS:append:class-target:riscv64 = " -D_GLIBCXX_ASSERTIONS ${BV_TARGET_HARDENING_FLAGS}"
+    TARGET_CFLAGS:remove:class-target:riscv64:pn-glibc = "-fharden-control-flow-redundancy"
+    TARGET_CXXFLAGS:remove:class-target:riscv64:pn-glibc = "-fharden-control-flow-redundancy"
+    TARGET_CFLAGS:remove:class-target:riscv64:pn-busybox = "-fstrict-flex-arrays=3"
+    TARGET_CFLAGS:remove:class-target:riscv64:pn-acl = "-fstrict-flex-arrays=3"
     SPDX_INCLUDE_TIMESTAMPS = "0"
     SPDX_INCLUDE_BUILD_VARIABLES = "0"
     SPDX_INCLUDE_PACKAGECONFIG = "1"

@@ -13,11 +13,17 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCT = ROOT / "kas/product/beaglev-fire-rt.yml"
 FRAGMENT = ROOT / "meta-beaglev-rt/recipes-kernel/linux/files/bv-hardening.cfg"
-FLAGS = {
-    "lcl_maybe_fortify": "-D_FORTIFY_SOURCE=3",
-    "SECURITY_STACK_PROTECTOR:append:class-target": "-fstack-clash-protection",
-    "TARGET_CFLAGS:append:class-target:riscv64": "-mtune=sifive-5-series",
-}
+FORTIFY = "-D_FORTIFY_SOURCE=3"
+STACK_CLASH = "-fstack-clash-protection"
+FLEX = "-fstrict-flex-arrays=3"
+HARDCFR = "-fharden-control-flow-redundancy"
+C_FLAGS = ("-mtune=sifive-5-series", "-ftrivial-auto-var-init=zero", FLEX)
+CXX_FLAGS = ("-D_GLIBCXX_ASSERTIONS",)
+COMMON_FLAGS = ("-fzero-call-used-regs=used-gpr", "-fharden-compares", "-fharden-conditional-branches",
+                HARDCFR, "-fstrub=relaxed")
+REMOVALS = {"glibc": {"CFLAGS": HARDCFR, "CXXFLAGS": HARDCFR},
+            "busybox": {"CFLAGS": FLEX}, "acl": {"CFLAGS": FLEX}}
+LTO_EXCLUSIONS = ("apparmor", "e2fsprogs", "mmc-utils")
 ENABLED = {
     "CGROUPS", "BLK_CGROUP", "BLK_CGROUP_IOCOST", "CGROUP_PIDS", "MEMCG",
     "DEBUG_WX", "RANDOMIZE_KSTACK_OFFSET", "RANDOMIZE_KSTACK_OFFSET_DEFAULT",
@@ -25,27 +31,81 @@ ENABLED = {
     "SLAB_FREELIST_HARDENED", "SLAB_FREELIST_RANDOM", "RANDOM_KMALLOC_CACHES", "LIST_HARDENED",
     "SECCOMP", "SECCOMP_FILTER", "STACKPROTECTOR_STRONG",
 }
-DISABLED = {"BPF_SYSCALL", "IO_URING", "DEVMEM", "DEBUG_FS", "KEXEC", "KEXEC_FILE", "KPROBES", "LEGACY_PTYS"}
+DISABLED = {"BPF_SYSCALL", "IO_URING", "DEVMEM", "DEBUG_FS", "KPROBES", "LEGACY_PTYS"}
+DIAGNOSTIC_POLICY = {
+    "bv-seu-sefi.cfg": dict.fromkeys((
+        "RAS", "EDAC", "DEBUG_KERNEL", "SOFTLOCKUP_DETECTOR", "HARDLOCKUP_DETECTOR",
+        "DETECT_HUNG_TASK", "BOOTPARAM_SOFTLOCKUP_PANIC", "BOOTPARAM_HARDLOCKUP_PANIC",
+        "BOOTPARAM_HUNG_TASK_PANIC", "BUG_ON_DATA_CORRUPTION", "EDAC_SIFIVE",
+        "HARDLOCKUP_DETECTOR_BUDDY", "PANIC_ON_OOPS"), "y")
+    | {"DEFAULT_HUNG_TASK_TIMEOUT": "120", "PANIC_TIMEOUT": "60"},
+    "bv-diagnostics.cfg": dict.fromkeys((
+        "FTRACE", "TRACING", "ENABLE_DEFAULT_TRACERS", "DYNAMIC_DEBUG", "PRINTK_CALLER"), "y")
+    | dict.fromkeys(("FUNCTION_TRACER", "FUNCTION_GRAPH_TRACER", "STACK_TRACER",
+                     "HWLAT_TRACER", "OSNOISE_TRACER"), "n"),
+    "bv-ubsan.cfg": dict.fromkeys(("UBSAN", "UBSAN_BOUNDS", "UBSAN_SHIFT"), "y") | {"UBSAN_TRAP": "n"},
+    "bv-kdump.cfg": dict.fromkeys(("KEXEC", "CRASH_DUMP", "PROC_VMCORE", "RELOCATABLE"), "y")
+    | {"KEXEC_FILE": "n"},
+    "bv-emmc-io.cfg": dict.fromkeys(("BLK_DEV_THROTTLING", "BLK_CGROUP_IOPRIO",
+                                   "IOSCHED_BFQ", "BFQ_GROUP_IOSCHED"), "y"),
+}
 
 
 def assignments(text):
     return dict(re.findall(r'^\s*(?:export )?([\w:-]+)\s*=\s*"([^"\n]*)"$', text, re.MULTILINE))
 
 
+def require_flags(path, actual, required, forbidden=()):
+    tokens = set(re.findall(r"[^\s'\"]+", actual))
+    for flag in required:
+        if flag not in tokens:
+            raise ValueError(f"{path}: missing {flag}")
+    for flag in forbidden:
+        if flag in tokens:
+            raise ValueError(f"{path}: excluded flag {flag} is enabled")
+
+
 def audit_flags(path, *, resolved=False):
-    settings = assignments(path.read_text())
-    flags = {flag: settings.get(key, "") for key, flag in FLAGS.items()}
+    config = path.read_text()
+    settings = assignments(config)
     if resolved:
         if settings.get("MACHINE") != "beaglev-fire":
             raise ValueError(f"{path}: expected a BeagleV-Fire target environment")
-        effective = " ".join(settings.get(key, "") for key in ("TARGET_CC_ARCH", "CFLAGS", "CPPFLAGS"))
-        flags = dict.fromkeys(FLAGS.values(), effective)
-    for flag, actual in flags.items():
-        if flag not in set(re.findall(r"[^\s'\"]+", actual)):
-            raise ValueError(f"{path}: missing {flag}")
+        recipe = settings.get("PN", "")
+        exclusions = REMOVALS.get(recipe, {})
+        security = tuple(flag for flag in (FORTIFY, STACK_CLASH)
+                         if recipe not in {"glibc", "glibc-testsuite", "gcc-runtime", "grub", "grub-efi"}
+                         and not (flag == FORTIFY and settings.get("OPTLEVEL") == "-O0"))
+        for variable, flags in (("CFLAGS", C_FLAGS), ("CXXFLAGS", CXX_FLAGS)):
+            excluded = exclusions.get(variable)
+            required = [flag for flag in (*flags, *COMMON_FLAGS, *security) if flag != excluded]
+            if variable not in settings:
+                raise ValueError(f"{path}: missing {variable}")
+            effective = " ".join(settings.get(key, "") for key in ("TARGET_CC_ARCH", variable, "CPPFLAGS"))
+            require_flags(path, effective, required, (excluded,) if excluded else ())
+        require_flags(path, settings.get("DISTRO_FEATURES", ""), ("lto",))
+        if recipe in LTO_EXCLUSIONS and settings.get("LTO") != "":
+            raise ValueError(f"{path}: LTO must be disabled for {recipe}")
+        return
+
+    require_flags(path, settings.get("lcl_maybe_fortify", ""), (FORTIFY,))
+    require_flags(path, settings.get("SECURITY_STACK_PROTECTOR:append:class-target", ""), (STACK_CLASH,))
+    require_flags(path, settings.get("BV_TARGET_HARDENING_FLAGS", ""), COMMON_FLAGS)
+    for variable, flags in (("CFLAGS", C_FLAGS), ("CXXFLAGS", CXX_FLAGS)):
+        require_flags(path, settings.get(f"TARGET_{variable}:append:class-target:riscv64", ""),
+                      (*flags, "${BV_TARGET_HARDENING_FLAGS}"))
+    for recipe, flags in REMOVALS.items():
+        for variable, flag in flags.items():
+            require_flags(path, settings.get(f"TARGET_{variable}:remove:class-target:riscv64:pn-{recipe}", ""), (flag,))
+    if "require conf/distro/include/lto.inc" not in {line.strip() for line in config.splitlines()}:
+        raise ValueError(f"{path}: LTO include is missing")
+    require_flags(path, settings.get("DISTRO_FEATURES:append", ""), ("lto",))
+    for recipe in LTO_EXCLUSIONS:
+        if settings.get(f"LTO:pn-{recipe}") != "":
+            raise ValueError(f"{path}: LTO must be disabled for {recipe}")
 
 
-def audit_kconfig(path, *, resolved=False):
+def audit_kconfig(path, expected, *, resolved=False):
     values = {}
     for line in path.read_text().splitlines():
         if line.startswith("CONFIG_") and "=" in line:
@@ -56,7 +116,6 @@ def audit_kconfig(path, *, resolved=False):
                 continue
             name, value = match[1], "n"
         values.setdefault(name, set()).add(value)
-    expected = dict.fromkeys(ENABLED, "y") | dict.fromkeys(DISABLED, "n") | {"DEFAULT_MMAP_MIN_ADDR": "65536"}
     for name, value in sorted(expected.items()):
         actual = values.get(name, {"n"} if resolved and value == "n" else set())
         if actual != {value}:
@@ -127,12 +186,19 @@ def main():
     args = parser.parse_args()
     try:
         audit_flags(PRODUCT)
-        audit_kconfig(FRAGMENT)
+        expected = dict.fromkeys(ENABLED, "y") | dict.fromkeys(DISABLED, "n") | {"DEFAULT_MMAP_MIN_ADDR": "65536"}
+        audit_kconfig(FRAGMENT, expected)
+        append = (FRAGMENT.parent.parent / "linux-mchp_%.bbappend").read_text()
+        for fragment, policy in DIAGNOSTIC_POLICY.items():
+            if f"file://{fragment}" not in append:
+                raise ValueError(f"{fragment}: missing from kernel recipe")
+            audit_kconfig(FRAGMENT.with_name(fragment), policy)
+            expected.update(policy)
         if args.env:
             audit_flags(args.env, resolved=True)
             print("Build environment: BeagleV-Fire target compiler flags passed")
         if args.kconfig:
-            audit_kconfig(args.kconfig, resolved=True)
+            audit_kconfig(args.kconfig, expected, resolved=True)
             print("Resolved Kconfig: BeagleV-Fire kernel hardening passed")
         if args.elf_dir:
             audit_elf(args.elf_dir)

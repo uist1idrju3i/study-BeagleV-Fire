@@ -3,6 +3,7 @@
 import argparse
 from configparser import ConfigParser
 from pathlib import Path
+import re
 import shlex
 import sys
 
@@ -18,21 +19,32 @@ def check():
     need(any(line.startswith('WKS_FILE_DEPENDS:append = "') and
              "btrfs-tools-native" in line.split('"')[1].split() for line in image),
          "missing Wic native Btrfs tools dependency")
-    need(any(line.startswith('EXTRA_IMAGECMD:squashfs-zst:append = " -Xcompression-level 22${@')
-             and "if d.getVar('BV_SQUASHFS_SORT_FILE') else ''" in line for line in image),
-         "SquashFS must use zstd level 22 and preserve optional sorting")
+    need(any(line.startswith('EXTRA_IMAGECMD:squashfs-lz4 = "-Xhc${@')
+             and "if d.getVar('BV_SQUASHFS_SORT_INPUT') else ''" in line for line in image),
+         "SquashFS must use LZ4 high compression and preserve optional sorting")
+    need('BV_SQUASHFS_READ_ORDER_DEFAULT := "${THISDIR}/../../files/bv-emmc-read-order"' in image
+         and 'BV_SQUASHFS_READ_ORDER ?= "${BV_SQUASHFS_READ_ORDER_DEFAULT}"' in image
+         and (LAYER / "files/bv-emmc-read-order").is_file()
+         and (LAYER / "scripts/bv-squashfs-sort.py").is_file(),
+         "the image must default to the layer's SquashFS boot read order")
     kernel = (STORAGE / "files/bv-storage.cfg").read_text().splitlines()
+    need({"CONFIG_SQUASHFS_LZ4=y", "CONFIG_SQUASHFS_FILE_DIRECT=y", "CONFIG_SQUASHFS_DECOMP_MULTI_PERCPU=y",
+          "CONFIG_SQUASHFS_COMPILE_DECOMP_MULTI_PERCPU=y"} <= set(kernel),
+         "SquashFS must decompress directly into page cache with per-CPU workers")
+    zram = (STORAGE / "files/bv-zram").read_text()
+    need("/proc/meminfo" in zram and "MemTotal:" in zram and "$2 * 512" in zram,
+         "zram must size itself to half the kernel's usable RAM")
     need("CONFIG_BTRFS_FS_POSIX_ACL=y" in kernel, "Btrfs must support POSIX ACLs for persistent journals")
-    need({"CONFIG_BLK_DEV_INITRD=y", "CONFIG_RD_GZIP=y", "CONFIG_RD_ZSTD=y"} <= set(kernel),
-         "the kernel must unpack both zstd and gzip initramfs archives")
+    need({"CONFIG_BLK_DEV_INITRD=y", "CONFIG_RD_GZIP=y", "CONFIG_RD_LZ4=y"} <= set(kernel),
+         "the kernel must unpack both LZ4 and gzip initramfs archives")
     initramfs = (LAYER / "recipes-core/images/beaglev-verity-initramfs.bb").read_text().splitlines()
-    need({'IMAGE_FSTYPES = "cpio.zst"', 'ZSTD_COMPRESSION_LEVEL = "22"',
-          'ZSTD_DEFAULTS = "--threads=${ZSTD_THREADS} --ultra -${ZSTD_COMPRESSION_LEVEL} --zstd=wlog=27"'} <= set(initramfs),
-         "initramfs must use zstd level 22 with a bounded window")
+    need({'IMAGE_FSTYPES = "cpio.lz4"',
+          'CONVERSION_CMD:lz4 = "lz4 -f -12 -z -l ${IMAGE_NAME}.${type} ${IMAGE_NAME}.${type}.lz4"'} <= set(initramfs),
+         "initramfs must use legacy LZ4 at level 12")
     fit = (LAYER / "recipes-kernel/linux/linux-yocto-fitimage.bbappend").read_text().splitlines()
     need({'INITRAMFS_IMAGE:beaglev-fire = "beaglev-verity-initramfs"',
-          'FIT_SUPPORTED_INITRAMFS_FSTYPES:beaglev-fire = "cpio.zst"'} <= set(fit),
-         "BeagleV-Fire FIT must use the zstd initramfs without falling back to stale archives")
+          'FIT_SUPPORTED_INITRAMFS_FSTYPES:beaglev-fire = "cpio.lz4"'} <= set(fit),
+         "BeagleV-Fire FIT must use the LZ4 initramfs without falling back to stale archives")
     wks = STORAGE / "wic/beaglev-fire-emmc-ab.wks.in"
     partitions = []
     cursor = 34 * SECTOR
@@ -64,10 +76,20 @@ def check():
         if name == "bv-hss":
             need(args.get("part-type", "").lower() == HSS_TYPE, "wrong HSS GUID")
         if name == "bv-data":
-            need("/data" in tokens and args["fstype"] == "btrfs", "missing Btrfs /data")
+            need("/data" in tokens and args["fstype"] == "btrfs"
+                 and args.get("mkfs-extraopts") == "--checksum xxhash",
+                 "Btrfs /data must use xxhash")
         partitions.append((name, cursor // MIB, size))
         cursor += size * MIB
     need(tuple(partitions) == LAYOUT, "Wic geometry differs from the provisioner")
+    boot = (STORAGE / "files/bv-ab-boot.cmd").read_text()
+    slot_args = next((line for line in boot.splitlines()
+                      if "setenv bootargs" in line and "rauc.slot=" in line), "")
+    need({"ro", "panic=60", "quiet", "earlycon", "printk.time=1", "swiotlb=16384",
+          "init_fatal_reboot=1", "systemd.show_status=auto", "rd.udev.log_level=3",
+          "systemd.ssh_auto=0", "rauc.slot=${slot}", "bv.root=${bv_root}",
+          "bv.hash=${bv_hash}", "bv.roothash=${bv_roothash}"} <= set(slot_args.replace('"', "").split()),
+         "A/B boot arguments must preserve slot verification and product parameters")
     need(MIN_DISK - 33 * SECTOR - cursor >= MIN_TAIL, "Wic exhausts minimum eMMC tail")
     slots = {name: size * MIB for name, _, size in partitions}
     slot_recipe = (STORAGE / "files/bv-slot.py").read_text()
@@ -97,9 +119,18 @@ def check():
     journal.read(STORAGE / "files/10-bv-persistent.conf")
     need(journal["Journal"]["Storage"] == "persistent"
          and journal["Journal"]["SystemMaxUse"] == "128M"
+         and journal["Journal"]["SystemMaxFileSize"] == "16M"
+         and journal["Journal"]["SystemKeepFree"] == "512M"
+         and journal["Journal"]["MaxRetentionSec"] == "7day"
          and journal["Journal"]["RuntimeMaxUse"] == "32M"
          and journal["Journal"].getboolean("Compress")
-         and journal["Journal"]["SyncIntervalSec"] == "30s", "unexpected journal policy")
+         and journal["Journal"]["SyncIntervalSec"] == "5m", "unexpected journal policy")
+    coredump = ConfigParser()
+    coredump.read(STORAGE / "files/bv-coredump.conf")
+    core = coredump["Coredump"]
+    need(core["Storage"] == "external" and core.getboolean("Compress")
+         and core["ProcessSizeMax"] == core["MaxUse"] == core["KeepFree"] == "64M"
+         and core["ExternalSizeMax"] == "32M", "unexpected compressed coredump budget")
     flush = ConfigParser()
     flush.read(STORAGE / "files/10-bv-journal-data.conf")
     need(set(flush["Unit"]["RequiresMountsFor"].split()) >= {"/data", "/var/volatile"}
@@ -159,12 +190,32 @@ def check():
              int(offset, 0) + int(size, 0) <= 4 * MIB, "U-Boot env offset/size mismatch")
 
 
+def check_image_env(path):
+    settings = dict(re.findall(r'^(?:export )?([\w:-]+)="([^"\n]*)"$', path.read_text(), re.MULTILINE))
+    need(settings.get("MACHINE") == "beaglev-fire" and
+         settings.get("PN") in {"beaglev-rt-image-dev", "beaglev-rt-image"},
+         "expected a BeagleV-Fire RT image environment")
+    need(settings.get("WKS_FILE") == "beaglev-fire-emmc-ab.wks.in", "unexpected effective Wic layout")
+    for name, required in (
+        ("IMAGE_FSTYPES", {"squashfs-lz4", "wic", "wic.bmap"}),
+        ("IMAGE_BOOT_FILES", {"bv-ab-boot.scr;boot.scr"}),
+        ("WKS_FILE_DEPENDS", {"btrfs-tools-native"}),
+        ("WIC_CREATE_EXTRA_ARGS", {"--no-fstab-update"}),
+        ("IMAGE_FEATURES", {"read-only-rootfs"}),
+    ):
+        need(required <= set(settings.get(name, "").split()), f"{name}: missing {', '.join(sorted(required))}")
+    print("Storage layout: resolved RT image formats and Wic settings passed")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--image", type=Path, help="also validate a generated uncompressed Wic image")
+    parser.add_argument("--image-env", type=Path, help="also validate a BitBake RT image environment")
     args = parser.parse_args()
     try:
         check()
+        if args.image_env:
+            check_image_env(args.image_env)
         if args.image:
             layout(read_gpt(str(args.image.resolve())), args.image.stat().st_size)
             print("Storage layout: generated Wic GPT verified")

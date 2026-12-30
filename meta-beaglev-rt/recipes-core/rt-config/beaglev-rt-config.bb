@@ -7,8 +7,10 @@ SRC_URI = " \
     file://rt.slice \
     file://90-bv-hardening.conf \
     file://91-bv-rt.conf \
+    file://91-bv-memory.conf \
     file://20-bv-irqbalance.conf \
     file://10-bv-watchdog.conf \
+    file://bv-boot-metrics \
 "
 
 inherit allarch
@@ -21,11 +23,12 @@ do_install() {
     install -D -m 0644 ${UNPACKDIR}/rt.slice ${D}${systemd_system_unitdir}/rt.slice
     install -D -m 0644 ${UNPACKDIR}/20-bv-irqbalance.conf \
         ${D}${systemd_system_unitdir}/irqbalance.service.d/20-bv-irqbalance.conf
-    for conf in 90-bv-hardening.conf 91-bv-rt.conf; do
+    for conf in 90-bv-hardening.conf 91-bv-rt.conf 91-bv-memory.conf; do
         install -D -m 0644 ${UNPACKDIR}/$conf ${D}${sysconfdir}/sysctl.d/$conf
     done
     install -D -m 0644 ${UNPACKDIR}/10-bv-watchdog.conf \
         ${D}${sysconfdir}/systemd/system.conf.d/10-bv-watchdog.conf
+    install -D -m 0755 ${UNPACKDIR}/bv-boot-metrics ${D}${bindir}/bv-boot-metrics
 }
 
 FILES:${PN} += "${systemd_system_unitdir}"

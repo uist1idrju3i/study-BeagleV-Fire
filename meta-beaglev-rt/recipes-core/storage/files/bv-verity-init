@@ -21,41 +21,60 @@ persist_machine_id() {
         fi
         sync || fail "cannot sync machine-id"
     fi
-    [ -f "$machine_id" ] && LC_ALL=C awk '
+    [ -f "$machine_id" ] || fail "invalid persistent machine-id"
+    LC_ALL=C awk '
         length($0) == 32 && $0 !~ /[^0-9a-f]/ && $0 ~ /[1-9a-f]/ { valid = 1 }
         END { exit !(NR == 1 && valid) }
     ' "$machine_id" || fail "invalid persistent machine-id"
-    mount -o bind "$machine_id" "$target" &&
-        mount -o remount,bind,ro "$machine_id" "$target" ||
-        fail "cannot bind persistent machine-id"
+    mount -o bind "$machine_id" "$target" || fail "cannot bind persistent machine-id"
+    mount -o remount,bind,ro "$machine_id" "$target" || fail "cannot bind persistent machine-id"
 }
 
 export PATH=/sbin:/bin:/usr/sbin:/usr/bin
-mount -t proc proc /proc || fail "cannot mount proc"
-mount -t sysfs sysfs /sys || fail "cannot mount sysfs"
-mount -t devtmpfs devtmpfs /dev || fail "cannot mount devtmpfs"
+mount -t proc -o nodev,nosuid,noexec proc /proc || fail "cannot mount proc"
+mount -t sysfs -o nodev,nosuid,noexec sysfs /sys || fail "cannot mount sysfs"
+mount -t devtmpfs -o nosuid,noexec devtmpfs /dev || fail "cannot mount devtmpfs"
 mount -o rprivate none / || fail "cannot make initramfs mounts private"
 
-root=''
-hash=''
-digest=''
-set -f
-# The kernel command line consists of whitespace-separated boot arguments.
-# shellcheck disable=SC2046
-set -- $(cat /proc/cmdline)
-set +f
-for arg do
-    case "$arg" in
-        bv.root=*) root=${arg#*=} ;;
-        bv.hash=*) hash=${arg#*=} ;;
-        bv.roothash=*) digest=${arg#*=} ;;
+valid_partuuid() {
+    hex='[0123456789abcdefABCDEF]'
+    hex4=$hex$hex$hex$hex
+    # shellcheck disable=SC2254
+    case $1 in
+        $hex4$hex4-$hex4-$hex4-$hex4-$hex4$hex4$hex4) return 0 ;;
+        *) return 1 ;;
     esac
-done
-case $digest in
-    ''|*[!0-9a-f]*) fail "invalid root hash" ;;
-esac
-[ "${#digest}" -eq 64 ] && [ -n "$root" ] && [ -n "$hash" ] && [ "$root" != "$hash" ] ||
-    fail "missing slot parameters"
+}
+
+parse_slot_args() {
+    root=''
+    hash=''
+    digest=''
+    for arg do
+        case "$arg" in
+            bv.root=?*) [ -z "$root" ] || fail "duplicate root partition"; root=${arg#*=} ;;
+            bv.hash=?*) [ -z "$hash" ] || fail "duplicate hash partition"; hash=${arg#*=} ;;
+            bv.roothash=?*) [ -z "$digest" ] || fail "duplicate root hash"; digest=${arg#*=} ;;
+            bv.root=|bv.hash=|bv.roothash=) fail "empty slot parameter" ;;
+        esac
+    done
+    case $digest in
+        ''|*[!0123456789abcdef]*) fail "invalid root hash" ;;
+    esac
+    [ "${#digest}" -eq 64 ] || fail "invalid root hash"
+    if ! valid_partuuid "$root" || ! valid_partuuid "$hash"; then
+        fail "invalid partition UUID"
+    fi
+    root=$(printf '%s' "$root" | tr 'ABCDEF' 'abcdef')
+    hash=$(printf '%s' "$hash" | tr 'ABCDEF' 'abcdef')
+    [ "$root" != "$hash" ] || fail "root and hash partitions match"
+}
+
+cmdline=$(cat /proc/cmdline) || fail "cannot read kernel command line"
+set -f
+# shellcheck disable=SC2086
+parse_slot_args $cmdline
+set +f
 
 tries=0
 while :; do
@@ -63,6 +82,8 @@ while :; do
     hashdev=$(blkid -c /dev/null -t "PARTUUID=$hash" -o device) || hashdev=
     datadev=$(blkid -c /dev/null -t PARTLABEL=bv-data -o device) || datadev=
     if [ -b "$rootdev" ] && [ -b "$hashdev" ] && [ -b "$datadev" ]; then
+        [ "$rootdev" != "$hashdev" ] && [ "$rootdev" != "$datadev" ] &&
+            [ "$hashdev" != "$datadev" ] || fail "slot and data devices must be distinct"
         break
     fi
     [ "$tries" -lt 20 ] || fail "slot or data partition not found"

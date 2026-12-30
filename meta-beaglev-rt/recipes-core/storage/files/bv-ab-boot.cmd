@@ -22,7 +22,7 @@ for slot in ${BOOT_ORDER}; do
                part start mmc 0 ${bv_part} bv_start && part size mmc 0 ${bv_part} bv_size &&
                test "${bv_size}" = 20000 && mmc read ${bv_fitaddr} ${bv_start} ${bv_size} &&
                fdt addr ${bv_fitaddr} && fdt get value bv_roothash / bv,root-hash; then
-                setenv bootargs "${bv_baseargs} ro panic=10 rauc.slot=${slot} bv.root=${bv_root} bv.hash=${bv_hash} bv.roothash=${bv_roothash}"
+                setenv bootargs "${bv_baseargs} ro panic=60 quiet earlycon printk.time=1 swiotlb=16384 init_fatal_reboot=1 systemd.show_status=auto rd.udev.log_level=3 systemd.ssh_auto=0 rauc.slot=${slot} bv.root=${bv_root} bv.hash=${bv_hash} bv.roothash=${bv_roothash}"
                 if bootm start ${bv_fitaddr} && bootm loados && bootm ramdisk && bootm prep; then
                     run design_overlays
                     bootm go

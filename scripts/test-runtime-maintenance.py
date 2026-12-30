@@ -3,11 +3,97 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
 
 CORE = Path(__file__).resolve().parents[1] / "meta-beaglev-rt" / "recipes-core"
+
+
+class BootMetricsTest(unittest.TestCase):
+    def test_monotonic_unit_properties_and_systemctl_failure(self):
+        with TemporaryDirectory() as directory:
+            systemctl = Path(directory) / "systemctl"
+            systemctl.write_text(
+                '#!/bin/sh\n'
+                '[ "$1" = --no-pager ] && [ "$2" = show ] && [ "$4" = -- ] || exit 2\n'
+                'case "$3" in --property=*ActiveEnterTimestampMonotonic*) ;; *) exit 2;; esac\n'
+                '[ "$5" != "${BV_FAIL_UNIT:-}" ] || exit 3\n'
+                'if [ "$5" = unbound.service ]; then\n'
+                '    printf "LoadState=loaded\\nActiveEnterTimestampMonotonic=0\\n"; exit 0\n'
+                'fi\n'
+                'printf "LoadState=loaded\\nActiveEnterTimestampMonotonic=12345\\n"\n'
+            )
+            systemctl.chmod(0o755)
+            command = ["sh", CORE / "rt-config/files/bv-boot-metrics"]
+            env = {**os.environ, "PATH": directory + ":" + os.environ["PATH"]}
+            result = subprocess.run(command, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("unit=beaglev-rt-led.service\nLoadState=loaded\nActiveEnterTimestampMonotonic=12345\n",
+                          result.stdout)
+            self.assertIn("unit=bv-rauc-mark-good.service\n", result.stdout)
+            self.assertIn("unit=sshd.service\n", result.stdout)
+            self.assertIn("unit=unbound.service\nLoadState=loaded\nActiveEnterTimestampMonotonic=0\n", result.stdout)
+            failure = subprocess.run(command, env={**env, "BV_FAIL_UNIT": "data.mount"},
+                                     capture_output=True, text=True)
+            self.assertEqual((failure.returncode, failure.stdout), (3, "unit=data.mount\n"))
+
+
+class SquashfsSortTest(unittest.TestCase):
+    def test_prioritizes_existing_files_in_order(self):
+        with TemporaryDirectory() as directory:
+            base = Path(directory)
+            root = base / "rootfs"
+            root.mkdir()
+            (root / "first file").touch()
+            (root / "second").touch()
+            outside = base / "outside"
+            outside.touch()
+            (root / "escape").symlink_to(outside)
+            order, output = base / "order", base / "sort"
+            command = [sys.executable, CORE.parent / "scripts/bv-squashfs-sort.py", root, order, output]
+            order.write_text("/first file\n/second\n/second\n/absent\n/escape\n")
+            subprocess.run(command, capture_output=True, check=True)
+            self.assertEqual(output.read_text(), f"{root}/first\\ file 32767\n{root}/second 32766\n")
+            order.write_text("# no matching files\n/absent\n")
+            subprocess.run(command, capture_output=True, check=True)
+            self.assertEqual(output.read_text(), "")
+            order.write_text("/../outside\n")
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("expected an absolute rootfs path", result.stderr)
+
+
+class StorageBootHealthTest(unittest.TestCase):
+    def test_reports_available_data_or_unknown_in_one_line(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            sysfs, proc = root / "sys", root / "proc"
+            command = ["sh", CORE / "storage/files/bv-boot-health", sysfs, proc]
+            result = subprocess.run(command, capture_output=True, text=True, check=True)
+            self.assertEqual(result.stderr, "")
+            self.assertEqual(result.stdout, "BV_BOOT_HEALTH boot_id=unknown slot=unknown "
+                             "pstore_uncollected=unknown edac_ce=unknown edac_ue=unknown emmc_life=unknown\n")
+            for path, value in {
+                proc / "sys/kernel/random/boot_id": "01234567-89ab-cdef-0123-456789abcdef",
+                proc / "cmdline": "quiet rauc.slot=B",
+                sysfs / "fs/pstore/.uncollected": "record",
+                sysfs / "devices/system/edac/mc/mc0/ce_count": "1",
+                sysfs / "devices/system/edac/mc/mc1/ce_count": "2",
+                sysfs / "devices/system/edac/mc/mc0/ue_count": "0",
+                sysfs / "devices/system/edac/mc/mc1/ue_count": "0",
+                sysfs / "block/mmcblk0/device/type": "SD",
+                sysfs / "block/mmcblk0/device/life_time": "0x09 0x09",
+                sysfs / "block/mmcblk1/device/type": "MMC",
+                sysfs / "block/mmcblk1/device/life_time": "0x01 0x02",
+            }.items():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(value + "\n")
+            result = subprocess.run(command, capture_output=True, text=True, check=True)
+            self.assertEqual(result.stderr, "")
+            self.assertEqual(result.stdout, "BV_BOOT_HEALTH boot_id=01234567-89ab-cdef-0123-456789abcdef "
+                             "slot=B pstore_uncollected=1 edac_ce=3 edac_ue=0 emmc_life=0x01/0x02\n")
 
 
 class NetworkDropsTest(unittest.TestCase):
@@ -67,10 +153,11 @@ class NetworkDropsTest(unittest.TestCase):
 
 
 class ZramTest(unittest.TestCase):
-    def start(self, failure=None, active=False):
+    def start(self, failure=None, active=False, memory=1700000):
         with TemporaryDirectory() as temp:
             root = Path(temp)
             (root / "disksize").write_text("0\n")
+            (root / "meminfo").write_text(f"MemTotal: {memory} kB\n" if memory else "")
             (root / "swaps").write_text("Filename Type Size Used Priority\n"
                                         + ("/dev/zram0 partition 512 0 100\n" if active else ""))
             for command in ("mkswap", "swapon"):
@@ -81,16 +168,22 @@ class ZramTest(unittest.TestCase):
                 (root / "comp_algorithm").mkdir()
             script = (CORE / "storage/files/bv-zram").read_text()
             script = script.replace("/sys/block/zram0/", f"{temp}/").replace("/proc/swaps", f"{temp}/swaps")
+            script = script.replace("/proc/meminfo", f"{temp}/meminfo")
             result = subprocess.run(["sh", "-s", "start"], input=script, capture_output=True, text=True,
                                     env={**os.environ, "PATH": f"{temp}:{os.environ['PATH']}"})
             reset = root / "reset"
+            if result.returncode == 0 and not active:
+                self.assertEqual((root / "disksize").read_text(), f"{memory * 512}\n")
             return result, reset.read_text() if reset.exists() else None
 
     def test_success_and_already_active(self):
         result, reset = self.start()
         self.assertEqual((result.returncode, result.stdout, reset), (0, "mkswap\nswapon\n", None))
+        self.start(memory=980000)
         result, reset = self.start(active=True)
         self.assertEqual((result.returncode, result.stdout, reset), (0, "", None))
+        result, reset = self.start(memory=None)
+        self.assertEqual((result.returncode, result.stdout, reset), (1, "", "1\n"))
 
     def test_failed_initialization_resets_device(self):
         for failure, stdout in (("comp_algorithm", ""), ("mkswap", "mkswap\n"),
@@ -101,6 +194,41 @@ class ZramTest(unittest.TestCase):
 
 
 class VerityInitTest(unittest.TestCase):
+    root_uuid = "4B7F3BFA-5D2C-40F2-8140-EB76BCC0E478"
+    hash_uuid = "ec6f3b25-133d-488f-80cc-1ba741ceb5ce"
+    digest = "a" * 64
+
+    def parse_slot(self, *args):
+        script = (CORE / "storage/files/bv-verity-init").read_text()
+        parser = script[script.index("valid_partuuid()"):script.index("\ncmdline=")]
+        fixture = 'fail() { echo "$*" >&2; exit 1; }\n'
+        command = '\nparse_slot_args "$@"\nprintf "%s\\n" "$root" "$hash" "$digest"'
+        return subprocess.run(["sh", "-eu", "-c", fixture + parser + command, "verity-init", *args],
+                              capture_output=True, text=True)
+
+    def test_parses_gpt_slot_parameters(self):
+        result = self.parse_slot("quiet", f"bv.root={self.root_uuid}", f"bv.hash={self.hash_uuid}",
+                                 f"bv.roothash={self.digest}")
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertEqual(result.stdout.splitlines(), [self.root_uuid.lower(), self.hash_uuid, self.digest])
+
+    def test_rejects_missing_and_ambiguous_slot_parameters(self):
+        root, hash_arg, digest = f"bv.root={self.root_uuid}", f"bv.hash={self.hash_uuid}", f"bv.roothash={self.digest}"
+        for args, error in (
+            ((), "invalid root hash"),
+            ((root, "bv.hash=", digest), "empty slot parameter"),
+            ((root, root, hash_arg, digest), "duplicate root partition"),
+            ((root, hash_arg, hash_arg, digest), "duplicate hash partition"),
+            ((root, hash_arg, digest, digest), "duplicate root hash"),
+            ((root, f"bv.hash={self.root_uuid.lower()}", digest), "root and hash partitions match"),
+            ((root, digest), "invalid partition UUID"),
+            ((root, f"bv.hash={self.hash_uuid[:-1]}-", digest), "invalid partition UUID"),
+            ((root, hash_arg, "bv.roothash=abc"), "invalid root hash"),
+        ):
+            with self.subTest(error=error, args=args):
+                result = self.parse_slot(*args)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (1, "", error + "\n"))
+
     def open_root(self, header, dump_status=0):
         script = (CORE / "storage/files/bv-verity-init").read_text()
         command = script[script.index("header=$("):script.index("\nmapped=")]
@@ -281,6 +409,22 @@ class PstoreRetainTest(unittest.TestCase):
         paths = self.write_records(5, 4 * 1024 * 1024, nested)
         self.assert_pruned()
         self.assertEqual(set(nested.iterdir()), set(paths[1:]))
+
+    def test_prunes_empty_subdirectories_but_not_outside_archive(self):
+        nested = self.archive / "older" / "nested"
+        nested.mkdir(parents=True)
+        self.write_records(1, 1, nested)
+        newer = self.write_records(64, 1)
+        for path in newer:
+            os.utime(path, (1800000000, 1800000000))
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "empty").mkdir()
+        (self.archive / "link").symlink_to(outside, target_is_directory=True)
+        (self.archive / "already-empty").mkdir()
+        self.assert_pruned()
+        self.assertEqual(set(self.archive.iterdir()), {*newer, self.archive / "link"})
+        self.assertTrue((outside / "empty").is_dir())
 
     def test_prepare_only_reserves_file_headroom_when_records_are_pending(self):
         paths = self.write_records(64, 1024)

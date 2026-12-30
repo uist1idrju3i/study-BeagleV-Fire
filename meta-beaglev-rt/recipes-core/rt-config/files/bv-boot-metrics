@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+
+for unit in data.mount systemd-networkd.service systemd-resolved.service bv-firewall.service \
+    unbound.service chronyd.service sshd.service beaglev-rt-led.service bv-rauc-mark-good.service; do
+    printf 'unit=%s\n' "$unit"
+    systemctl --no-pager show \
+        --property=LoadState,ActiveState,InactiveExitTimestampMonotonic,ActiveEnterTimestampMonotonic,ExecMainStartTimestampMonotonic \
+        -- "$unit"
+done

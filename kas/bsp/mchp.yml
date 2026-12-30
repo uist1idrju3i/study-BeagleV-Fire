@@ -1,6 +1,10 @@
 header:
   version: 20
 
+local_conf_header:
+  beaglev-sdk-tools: |
+    IMAGE_INSTALL:append:pn-mchp-base-image-sdk:beaglev-fire = " strace ethtool"
+
 repos:
   meta-mchp:
     path: layers/meta-mchp

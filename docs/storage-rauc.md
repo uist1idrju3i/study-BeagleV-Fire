@@ -2,9 +2,9 @@
 
 RT イメージの格納先は BeagleV-Fire の 16 GB eMMC です。HSS が eMMC 上の U-Boot ペイロードを読み込み、U-Boot が冗長環境の起動順と残り回数を参照して A または B の FIT を起動します。各スロットの FIT に対応する dm-verity ルートハッシュがあり、initramfs は検証済みの SquashFS だけをマウントします。
 
-FIT に収録する initramfs は zstd のレベル 22 で圧縮した `cpio.zst` です。Linux が展開し、カーネルの gzip 展開機能も残します。
+FIT のカーネルと `cpio.lz4` 形式の initramfs は LZ4 のレベル 12 で圧縮します。ルートファイルシステムの SquashFS も LZ4 で圧縮します。
 
-A/B で共有する `/data` は Btrfs です。RAUC の状態は `/data/rauc` に保存します。起動初期のジャーナルは RAM に記録し、`/data` のマウント後に `/data/journal` へ移します。ジャーナルの容量設定は RAM が 32 MiB、永続側が 128 MiB です。永続側は圧縮し、同期間隔を 30 秒に設定します。圧縮スワップは 512 MiB の zram です。最後のパーティションとバックアップ GPT の間は 512 MiB 以上を未割当てのまま残します。
+A/B で共有する `/data` は Btrfs です。新規イメージでは xxhash をチェックサムに使います。RAUC の状態は `/data/rauc` に保存します。起動初期のジャーナルは RAM に記録し、`/data` のマウント後に `/data/journal` へ移します。ジャーナルの容量設定は RAM が 32 MiB、永続側が 128 MiB です。永続側は圧縮し、同期間隔を 5 分に設定します。圧縮スワップは総 RAM の半分を使う zram です。最後のパーティションとバックアップ GPT の間は 512 MiB 以上を未割当てのまま残します。
 
 ## ビルドと署名
 
@@ -52,6 +52,10 @@ rauc install /data/updates/beaglev-rt-bundle.raucb
 
 起動時は `bv-rauc-mark-good.service` が検証済み rootfs、`/data`、主要サービスを確認してからスロットを確定します。失敗時は `journalctl -u bv-rauc-mark-good.service` で失敗した検査を確認できます。`/data` の保守間隔は Btrfs scrub が月次、TRIM が週次です。
 
+### クラッシュダンプ
+
+通常起動では crash kernel 用のメモリを予約しません。保守時に kdump を使う場合は、U-Boot の起動引数に、実機で確認したサイズの `crashkernel=` を指定します。信頼できる BeagleV-Fire 用のキャプチャカーネルと専用 initramfs を別途用意し、`kexec -c -p` でロードしてください。キャプチャ環境では `/proc/vmcore` を保護された保存先へ退避します。デバッグ用 FIT を通常の A/B 起動に混ぜたり、通常起動の initramfs をキャプチャ用に再利用したりしないでください。ファイルベースの kexec システムコールおよび自動ロードは無効です。
+
 ## クラッシュログ
 
 カーネルのパニック時はウォームリブートを要求します。通常の再起動方式は変更していません。デバイスツリーは上位 DDR の `0x1050000000` から 1 MiB を ramoops 用に予約します。パニック・oops の記録、カーネルコンソール、`/dev/pmsg0` 経由のメッセージを保存する領域です。
@@ -60,6 +64,8 @@ rauc install /data/updates/beaglev-rt-bundle.raucb
 
 ## 起動ログの検査
 
-起動時の読み込み順を測定している場合は、BitBake の設定で `BV_SQUASHFS_SORT_FILE` に、ビルド環境から参照できる mksquashfs 用の並べ替えファイルの絶対パスを指定できます。未指定時は並べ替えません。QEMU や実機のシリアルログは `python3 scripts/check-qemu-boot-log.py boot.log` で検査できます。カーネルの数値ログレベルも検査するには、取得時にログレベルを出力する形式を使ってください。
+既定では `meta-beaglev-rt/files/bv-emmc-read-order` に記載された順で、ルートファイルシステム内に存在するファイルを優先します。BitBake の `BV_SQUASHFS_READ_ORDER` で順序リストを差し替えられます。無効にするには空文字に設定します。mksquashfs 形式の並べ替えファイルがある場合は、従来どおり `BV_SQUASHFS_SORT_FILE` に絶対パスを指定すると優先されます。
+
+QEMU や実機のシリアルログは `python3 scripts/check-qemu-boot-log.py boot.log` で検査できます。カーネルの数値ログレベルも検査するには、取得時にログレベルを出力する形式を使ってください。別途アクティブプローブを実行して結果をログに追記する場合は、`--require-active-probes` で最新の起動に対応する `BV_ACTIVE_PROBE check=NAME result=ok` の各行を必須にできます。`NAME` は `ssh`、`root-verity`、`btrfs`、`core-services`、`rauc` です。この検査コマンド自体はプローブを実行しません。
 
 dm-verity は信頼済みのルートハッシュに対してルートファイルシステムを検証します。この構成は FIT 自体を認証するセキュアブートを設定しないため、ブート媒体を直接書き換える攻撃への保護は含みません。実機では初期起動、更新後の切替え、起動に失敗した場合の切戻しを別々に確認してください。

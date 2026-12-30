@@ -1,0 +1,10 @@
+[Match]
+Driver=macb
+Type=ether
+
+[Link]
+NamePolicy=keep kernel database onboard slot path
+AlternativeNamesPolicy=database onboard slot path mac
+MACAddressPolicy=persistent
+RxBufferSize=8192
+TxBufferSize=4096

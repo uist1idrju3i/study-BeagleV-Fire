@@ -1,7 +1,7 @@
 [Unit]
 Description=Confirm the healthy BeagleV-Fire RAUC boot slot
-Wants=data.mount rauc.service systemd-networkd.service unbound.service chronyd.service sshd.socket beaglev-rt-led.service
-After=data.mount rauc.service systemd-networkd.service unbound.service chronyd.service sshd.socket beaglev-rt-led.service
+Wants=data.mount rauc.service systemd-networkd.service unbound.service chronyd.service sshd.service beaglev-rt-led.service
+After=data.mount rauc.service systemd-networkd.service unbound.service chronyd.service sshd.service beaglev-rt-led.service
 
 [Service]
 Type=oneshot

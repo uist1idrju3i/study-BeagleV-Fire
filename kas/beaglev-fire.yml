@@ -3,6 +3,7 @@ header:
   includes:
     - kas/yocto/wrynose.yml
     - kas/bsp/mchp.yml
+    - kas/buildfix.yml
 
 machine: beaglev-fire
 distro: mchp-distro

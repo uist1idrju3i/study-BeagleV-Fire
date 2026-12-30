@@ -1,0 +1,7 @@
+header:
+  version: 20
+
+repos:
+  meta-beaglev-buildfix:
+    layers:
+      meta-beaglev-buildfix:

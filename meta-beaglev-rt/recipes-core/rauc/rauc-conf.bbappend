@@ -5,7 +5,7 @@ BV_RAUC_KEYRING_URI[doc] = "file:// URI of the product's public RAUC CA PEM name
 
 inherit systemd
 
-RDEPENDS:${PN} += "ca-certificates beaglev-rt-storage libdevmapper util-linux-findmnt"
+RDEPENDS:${PN} += "ca-certificates beaglev-rt-storage coreutils libdevmapper util-linux-findmnt"
 SYSTEMD_SERVICE:${PN} = "bv-rauc-mark-good.service"
 FILES:${PN} += "${sysconfdir}/fw_env.config ${systemd_system_unitdir}/rauc.service.d ${libexecdir}/bv-rauc-mark-good"
 

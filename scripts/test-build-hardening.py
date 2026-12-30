@@ -24,22 +24,52 @@ class BuildHardeningTest(unittest.TestCase):
         result = self.check()
         self.assertEqual(result.returncode, 0, result.stderr)
         env = self.root / "target.env"
+        common = ("-fzero-call-used-regs=used-gpr -fharden-compares -fharden-conditional-branches "
+                  "-fharden-control-flow-redundancy -fstrub=relaxed")
         expected = ('MACHINE="beaglev-fire"\n'
+                    'DISTRO_FEATURES="systemd lto"\n'
                     'TARGET_CC_ARCH="-fstack-clash-protection -D_FORTIFY_SOURCE=3"\n'
-                    'export CFLAGS="-O2 -mtune=sifive-5-series"\n')
+                    f'export CFLAGS="-O2 -mtune=sifive-5-series -ftrivial-auto-var-init=zero -fstrict-flex-arrays=3 {common}"\n'
+                    f'export CXXFLAGS="-O2 -D_GLIBCXX_ASSERTIONS {common}"\n')
         env.write_text(expected)
         result = self.check("--env", env)
         self.assertEqual(result.returncode, 0, result.stderr)
-        for flag in ("-fstack-clash-protection", "-mtune=sifive-5-series", "-D_FORTIFY_SOURCE=3"):
+        for flag in ("-fstack-clash-protection", "-mtune=sifive-5-series", "-D_FORTIFY_SOURCE=3",
+                     "-ftrivial-auto-var-init=zero", "-fstrict-flex-arrays=3", "-D_GLIBCXX_ASSERTIONS",
+                     *common.split(), "lto"):
             with self.subTest(flag=flag):
                 env.write_text(expected.replace(flag, ""))
                 result = self.check("--env", env)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(f"missing {flag}", result.stderr)
 
+        for recipe, flag in (("glibc", "-fharden-control-flow-redundancy"),
+                             ("busybox", "-fstrict-flex-arrays=3"), ("acl", "-fstrict-flex-arrays=3")):
+            with self.subTest(recipe=recipe):
+                contents = expected + f'PN="{recipe}"\n'
+                env.write_text(contents.replace(flag, ""))
+                result = self.check("--env", env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                env.write_text(contents)
+                result = self.check("--env", env)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"excluded flag {flag} is enabled", result.stderr)
+        for recipe in ("apparmor", "e2fsprogs", "mmc-utils"):
+            with self.subTest(recipe=recipe):
+                contents = expected + f'PN="{recipe}"\n'
+                env.write_text(contents + 'LTO=""\n')
+                result = self.check("--env", env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                env.write_text(contents + 'LTO="-flto"\n')
+                result = self.check("--env", env)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"LTO must be disabled for {recipe}", result.stderr)
+
     def test_resolved_kconfig(self):
         config = self.root / ".config"
-        original = FRAGMENT.read_text()
+        original = "\n".join(FRAGMENT.with_name(name).read_text() for name in (
+            FRAGMENT.name, "bv-seu-sefi.cfg", "bv-diagnostics.cfg", "bv-ubsan.cfg",
+            "bv-kdump.cfg", "bv-emmc-io.cfg"))
         config.write_text(original)
         result = self.check("--kconfig", config)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -48,7 +78,9 @@ class BuildHardeningTest(unittest.TestCase):
             (original.replace("CONFIG_DEBUG_WX=y", "CONFIG_DEBUG_WX=n"), "CONFIG_DEBUG_WX expected y"),
             (original + "\nCONFIG_BPF_SYSCALL=y\n", "CONFIG_BPF_SYSCALL expected n"),
             *((original.replace(f"CONFIG_{name}=y", f"CONFIG_{name}=n"), f"CONFIG_{name} expected y")
-              for name in ("BLK_CGROUP", "BLK_CGROUP_IOCOST", "CGROUP_PIDS")),
+              for name in ("BLK_CGROUP", "BLK_CGROUP_IOCOST", "CGROUP_PIDS", "EDAC",
+                           "TRACING", "UBSAN_BOUNDS", "CRASH_DUMP", "BFQ_GROUP_IOSCHED")),
+            (original + "\nCONFIG_KEXEC_FILE=y\n", "CONFIG_KEXEC_FILE expected n"),
         ):
             config.write_text(contents)
             result = self.check("--kconfig", config)
@@ -97,6 +129,21 @@ class BuildHardeningTest(unittest.TestCase):
             result = self.check("--nftables-env", env, script=script)
             self.assertEqual(result.returncode, 1)
             self.assertIn(message, result.stderr)
+
+    def test_systemd_runtime_dependencies(self):
+        env = self.root / "systemd.env"
+        header = ('PN="systemd"\nMACHINE="beaglev-fire"\n'
+                  'PACKAGECONFIG="apparmor coredump default-compression-zstd audit no-dns-fallback '
+                  'no-ntp-fallback pni-names pstore resolved seccomp zstd"\n')
+        deps = "libseccomp libacl libzstd audit"
+        for value, missing in ((deps, None), ("", "audit, libacl, libseccomp, libzstd"),
+                               (deps.replace("libacl", ""), "libacl")):
+            with self.subTest(value=value):
+                env.write_text(header + f'RDEPENDS:systemd="{value}"\n')
+                result = self.check("--systemd-env", env, script="check-package-policy.py")
+                self.assertEqual(result.returncode, int(missing is not None), result.stderr)
+                if missing:
+                    self.assertIn(f"RDEPENDS:systemd missing: {missing}", result.stderr)
 
     def test_dev_and_release_manifests(self):
         script = "check-package-policy.py"
