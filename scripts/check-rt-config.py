@@ -12,6 +12,7 @@ KERNEL = LAYER / "recipes-kernel/linux/files"
 NETWORK = LAYER / "recipes-core/network/files"
 RT = LAYER / "recipes-core/rt-config/files"
 LED = LAYER / "recipes-core/rt-led/files"
+RAUC = LAYER / "recipes-core/rauc/files"
 
 
 def require(condition, message):
@@ -79,7 +80,9 @@ def check_cpu_and_kernel():
              "CapabilityBoundingSet=CAP_SYS_NICE CAP_IPC_LOCK",
              "AmbientCapabilities=CAP_SYS_NICE CAP_IPC_LOCK",
              "NoNewPrivileges=yes", "ProtectKernelTunables=yes", "RestrictAddressFamilies=AF_UNIX")
-    for path in (led, NETWORK / "irqbalance.service"):
+    for path in (led, NETWORK / "irqbalance.service", NETWORK / "10-bv-ssh-hostkeys.conf",
+                 NETWORK / "20-bv-unbound.conf", NETWORK / "20-bv-no-chroot.conf",
+                 RAUC / "10-bv-data.conf"):
         daemon = read_ini(path)
         require(daemon["Unit"]["StartLimitIntervalSec"] == "60s"
                 and daemon["Unit"].getint("StartLimitBurst") == 3
@@ -90,13 +93,15 @@ def check_cpu_and_kernel():
     require(all(term in gpio for term in ('KERNELS=="20122000.gpio"', 'GROUP="beaglev-rt-led"',
                                           'MODE="0660"', 'SYMLINK+="bv_rt_led_gpio"')),
             "RT LED: GPIO group and alias must apply only to the LED controller")
-    contains(RT / "10-bv-watchdog.conf", "RuntimeWatchdogSec=15s", "RebootWatchdogSec=25s")
+    contains(RT / "10-bv-watchdog.conf", "WatchdogDevice=/dev/watchdog0",
+             "RuntimeWatchdogSec=15s", "RebootWatchdogSec=25s",
+             *(f"Default{resource}Accounting=yes" for resource in ("CPU", "IO", "Memory", "Tasks")))
     contains(RT / "90-bv-hardening.conf", "vm.stat_interval = 120", "kernel.randomize_va_space = 2",
              "kernel.watchdog_cpumask = 0-2", "kernel.softlockup_panic = 1",
              "kernel.hardlockup_panic = 1", "kernel.hung_task_panic = 1",
              "kernel.hung_task_timeout_secs = 120", "kernel.panic = 60", "vm.panic_on_oom = 0",
              "fs.protected_hardlinks = 1", "fs.protected_symlinks = 1",
-             "fs.protected_fifos = 2", "fs.protected_regular = 2")
+             "fs.protected_fifos = 2", "fs.protected_regular = 2", "fs.suid_dumpable = 0")
     contains(RT / "90-bv-hardening.conf",
              *("net.ipv4.conf." + scope + ".accept_source_route = 0" for scope in ("all", "default", "*")),
              *("net.ipv6.conf." + scope + ".accept_redirects = 0" for scope in ("all", "default")))
@@ -205,6 +210,7 @@ def check_network():
     contains(NETWORK.parent / "beaglev-network.bb", "for unit in systemd-networkd.service sshd.service; do")
     contains(openssh,
              'OPENSSH_HOST_KEY_DIR_READONLY_CONFIG = "/data/ssh"',
+             "sed -i 's|^ExecStart=-|ExecStart=|' ${D}${systemd_system_unitdir}/sshd.service",
              '${D}${systemd_system_unitdir}/sshdgenkeys.service.d/10-bv-ssh-data.conf',
              '${D}${systemd_system_unitdir}/sshd.service.d/10-bv-ssh-hostkeys.conf')
     keygen = read_ini(NETWORK / "10-bv-ssh-data.conf")
@@ -214,6 +220,9 @@ def check_network():
     connection = read_ini(NETWORK / "10-bv-ssh-hostkeys.conf")["Unit"]
     require(connection["Requires"] == connection["After"] == "sshdgenkeys.service",
             "sshd: the service must wait for successful host key generation")
+    for name in ("20-bv-unbound.conf", "20-bv-no-chroot.conf"):
+        require(read_ini(NETWORK / name)["Service"]["OOMPolicy"] == "kill",
+                f"{name}: isolate an OOM failure to the service")
 
     drops = read_ini(NETWORK / "bv-network-drops.service")
     require(set(drops["Unit"]["After"].split())
