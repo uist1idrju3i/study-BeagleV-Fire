@@ -12,7 +12,8 @@ FIT_APPEND = "recipes-kernel/linux/linux-yocto-fitimage.bbappend"
 FIT_RECIPE = ROOT / "meta-beaglev-buildfix" / FIT_APPEND
 PRODUCT_RECIPE = ROOT / "meta-beaglev-rt" / FIT_APPEND
 INITRAMFS = {"INITRAMFS_IMAGE": "beaglev-verity-initramfs",
-             "FIT_SUPPORTED_INITRAMFS_FSTYPES": "cpio.zst"}
+             "FIT_SUPPORTED_INITRAMFS_FSTYPES": "cpio.lz4",
+             "FIT_HASH_ALG": "sha256"}
 
 
 def require(condition, error):
@@ -83,7 +84,7 @@ def main():
             check_env(args.kernel_env, args.fitimage_env, args.require_version)
     except (OSError, ValueError) as error:
         sys.exit(f"FIT image: {error}")
-    print("FIT image: packagedata version and BeagleV-Fire Zstd initramfs policy passed")
+    print("FIT image: packagedata version and BeagleV-Fire LZ4 initramfs policy passed")
 
 
 if __name__ == "__main__":

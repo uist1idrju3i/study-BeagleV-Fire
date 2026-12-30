@@ -68,7 +68,8 @@ class FitVersionTest(unittest.TestCase):
         kernel.write_text(common + f'KERNEL_VERSION="{ABI}"\nLINUX_VERSION="6.18.54"\n')
         valid = common + (
             f'PKGV="{ABI}"\nKERNEL_ARTIFACT_NAME="{ABI}-beaglev-fire"\nKERNEL_FIT_NAME="{ABI}-beaglev-fire"\n'
-            'INITRAMFS_IMAGE="beaglev-verity-initramfs"\nFIT_SUPPORTED_INITRAMFS_FSTYPES="cpio.zst"\n'
+            'INITRAMFS_IMAGE="beaglev-verity-initramfs"\nFIT_SUPPORTED_INITRAMFS_FSTYPES="cpio.lz4"\n'
+            'FIT_HASH_ALG="sha256"\n'
             '\npython do_compile () {\n    pass\n}\n'
         )
         args = ("--kernel-env", kernel, "--fitimage-env", fit)
@@ -78,7 +79,7 @@ class FitVersionTest(unittest.TestCase):
         for original, replacement, error in (
             (f'PKGV="{ABI}"', 'PKGV="None"', "PKGV is missing"),
             (f'PKGV="{ABI}"', 'PKGV="6.18.55"', "does not match kernel ABI"),
-            ('"cpio.zst"', '"cpio.gz"', "must be cpio.zst"),
+            ('"cpio.lz4"', '"cpio.gz"', "must be cpio.lz4"),
             (f'KERNEL_FIT_NAME="{ABI}', 'KERNEL_FIT_NAME="unversioned', "does not contain PKGV"),
         ):
             with self.subTest(error=error):

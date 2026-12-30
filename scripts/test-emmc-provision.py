@@ -355,7 +355,7 @@ esac
 
     def test_unhealthy_boot_leaves_slot_unconfirmed(self):
         for failure in ("rootfs", "mapper", "data", "rauc.service", "systemd-networkd.service",
-                        "unbound.service", "chronyd.service", "sshd.socket", "beaglev-rt-led.service", "rauc"):
+                        "unbound.service", "chronyd.service", "sshd.service", "beaglev-rt-led.service", "rauc"):
             with self.subTest(failure=failure):
                 result, called = self.run_health(failure)
                 self.assertEqual(result.returncode, 1, result.stderr)

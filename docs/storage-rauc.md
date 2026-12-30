@@ -2,9 +2,9 @@
 
 RT イメージの格納先は BeagleV-Fire の 16 GB eMMC です。HSS が eMMC 上の U-Boot ペイロードを読み込み、U-Boot が冗長環境の起動順と残り回数を参照して A または B の FIT を起動します。各スロットの FIT に対応する dm-verity ルートハッシュがあり、initramfs は検証済みの SquashFS だけをマウントします。
 
-FIT に収録する initramfs は zstd のレベル 22 で圧縮した `cpio.zst` です。Linux が展開し、カーネルの gzip 展開機能も残します。
+FIT のカーネルと `cpio.lz4` 形式の initramfs は LZ4 のレベル 12 で圧縮します。ルートファイルシステムの SquashFS も LZ4 で圧縮します。
 
-A/B で共有する `/data` は Btrfs です。RAUC の状態は `/data/rauc` に保存します。起動初期のジャーナルは RAM に記録し、`/data` のマウント後に `/data/journal` へ移します。ジャーナルの容量設定は RAM が 32 MiB、永続側が 128 MiB です。永続側は圧縮し、同期間隔を 30 秒に設定します。圧縮スワップは 512 MiB の zram です。最後のパーティションとバックアップ GPT の間は 512 MiB 以上を未割当てのまま残します。
+A/B で共有する `/data` は Btrfs です。新規イメージでは xxhash をチェックサムに使います。RAUC の状態は `/data/rauc` に保存します。起動初期のジャーナルは RAM に記録し、`/data` のマウント後に `/data/journal` へ移します。ジャーナルの容量設定は RAM が 32 MiB、永続側が 128 MiB です。永続側は圧縮し、同期間隔を 5 分に設定します。圧縮スワップは総 RAM の半分を使う zram です。最後のパーティションとバックアップ GPT の間は 512 MiB 以上を未割当てのまま残します。
 
 ## ビルドと署名
 
@@ -54,7 +54,7 @@ rauc install /data/updates/beaglev-rt-bundle.raucb
 
 ### クラッシュダンプ
 
-通常起動では crash kernel 用のメモリを予約しません。保守時に kdump を使う場合は、U-Boot の起動引数に、実機で確認したサイズの `crashkernel=` を指定します。信頼できる BeagleV-Fire 用のキャプチャカーネルと専用 initramfs を別途用意し、`kexec -s -p` でロードしてください。キャプチャ環境では `/proc/vmcore` を保護された保存先へ退避します。デバッグ用 FIT を通常の A/B 起動に混ぜたり、通常起動の initramfs をキャプチャ用に再利用したりしないでください。レガシーの kexec システムコールおよび自動ロードは無効です。
+通常起動では crash kernel 用のメモリを予約しません。保守時に kdump を使う場合は、U-Boot の起動引数に、実機で確認したサイズの `crashkernel=` を指定します。信頼できる BeagleV-Fire 用のキャプチャカーネルと専用 initramfs を別途用意し、`kexec -c -p` でロードしてください。キャプチャ環境では `/proc/vmcore` を保護された保存先へ退避します。デバッグ用 FIT を通常の A/B 起動に混ぜたり、通常起動の initramfs をキャプチャ用に再利用したりしないでください。ファイルベースの kexec システムコールおよび自動ロードは無効です。
 
 ## クラッシュログ
 

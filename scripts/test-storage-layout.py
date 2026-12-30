@@ -13,7 +13,7 @@ CHECKER = Path(__file__).resolve().with_name("check-storage-layout.py")
 class StorageLayoutTest(unittest.TestCase):
     def test_image_environment(self):
         valid = ('MACHINE="beaglev-fire"\nPN="beaglev-rt-image"\n'
-                 'WKS_FILE="beaglev-fire-emmc-ab.wks.in"\nIMAGE_FSTYPES="squashfs-zst wic wic.bmap"\n'
+                 'WKS_FILE="beaglev-fire-emmc-ab.wks.in"\nIMAGE_FSTYPES="squashfs-lz4 wic wic.bmap"\n'
                  'IMAGE_BOOT_FILES="bv-ab-boot.scr;boot.scr"\nWKS_FILE_DEPENDS="btrfs-tools-native"\n'
                  'WIC_CREATE_EXTRA_ARGS="--no-fstab-update"\nIMAGE_FEATURES="read-only-rootfs"\n')
         with TemporaryDirectory() as directory:

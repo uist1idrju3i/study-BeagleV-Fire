@@ -12,7 +12,8 @@ from bv_image_packages import compare_manifests
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCT = ROOT / "kas/product/beaglev-fire-rt.yml"
 SYSTEMD_APPEND = ROOT / "meta-beaglev-rt/recipes-core/systemd/systemd_%.bbappend"
-REQUIRED = {"systemd": set("audit no-dns-fallback no-ntp-fallback pni-names pstore resolved seccomp zstd".split())}
+REQUIRED = {"systemd": set("apparmor coredump default-compression-zstd audit no-dns-fallback "
+                           "no-ntp-fallback pni-names pstore resolved seccomp zstd".split())}
 FORBIDDEN = {
     "systemd": set("timesyncd rfkill xkbcommon backlight binfmt hibernate hostnamed idn localed machined "
                    "nss-mymachines quotacheck timedated userdb vconsole".split()),
@@ -20,8 +21,11 @@ FORBIDDEN = {
     "btrfs-tools": {"python", "convert", "zoned"},
     "dbus": {"traditional-activation", "user-session"},
     "glib-2.0": {"introspection"},
+    "apparmor": {"python", "aa-decode"},
+    "cryptsetup": {"cryptsetup", "integritysetup", "luks2-reencryption", "ssh-token"},
 }
-SETTINGS = {"nftables": ("PTEST_ENABLED", "0"), "glib-2.0": ("GI_DATA_ENABLED", "False")}
+SETTINGS = {"nftables": ("PTEST_ENABLED", "0"), "glib-2.0": ("GI_DATA_ENABLED", "False"),
+            "apparmor": ("SYSTEMD_AUTO_ENABLE", "disable")}
 SYSTEMD_DEPS = {"libseccomp", "libacl", "libzstd", "audit"}
 
 
@@ -44,6 +48,8 @@ def audit_product():
     need_tokens(SYSTEMD_APPEND, key, set(variables(SYSTEMD_APPEND).get(key, "").split()), allowed=SYSTEMD_DEPS)
     for package, forbidden in FORBIDDEN.items():
         add, remove = (f"PACKAGECONFIG:{op}:pn-{package}" for op in ("append", "remove"))
+        if package == "cryptsetup":
+            remove += ":class-target"
         appended = set(env.get(add, "").split())
         removed = set(env.get(remove, "").split())
         required = REQUIRED.get(package, ())
@@ -90,7 +96,7 @@ def main():
             compare_manifests(dev, release)
     except (OSError, ValueError) as error:
         sys.exit(f"Package policy: {error}")
-    print("Package policy: BeagleV-Fire systemd, nftables, Btrfs, D-Bus and GLib settings passed")
+    print("Package policy: BeagleV-Fire recipe settings passed")
 
 
 if __name__ == "__main__":

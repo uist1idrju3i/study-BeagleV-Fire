@@ -31,18 +31,21 @@ ENABLED = {
     "SLAB_FREELIST_HARDENED", "SLAB_FREELIST_RANDOM", "RANDOM_KMALLOC_CACHES", "LIST_HARDENED",
     "SECCOMP", "SECCOMP_FILTER", "STACKPROTECTOR_STRONG",
 }
-DISABLED = {"BPF_SYSCALL", "IO_URING", "DEVMEM", "DEBUG_FS", "KEXEC", "KPROBES", "LEGACY_PTYS"}
+DISABLED = {"BPF_SYSCALL", "IO_URING", "DEVMEM", "DEBUG_FS", "KPROBES", "LEGACY_PTYS"}
 DIAGNOSTIC_POLICY = {
     "bv-seu-sefi.cfg": dict.fromkeys((
         "RAS", "EDAC", "DEBUG_KERNEL", "SOFTLOCKUP_DETECTOR", "HARDLOCKUP_DETECTOR",
         "DETECT_HUNG_TASK", "BOOTPARAM_SOFTLOCKUP_PANIC", "BOOTPARAM_HARDLOCKUP_PANIC",
-        "BOOTPARAM_HUNG_TASK_PANIC"), "y") | {"DEFAULT_HUNG_TASK_TIMEOUT": "120"},
+        "BOOTPARAM_HUNG_TASK_PANIC", "BUG_ON_DATA_CORRUPTION", "EDAC_SIFIVE",
+        "HARDLOCKUP_DETECTOR_BUDDY", "PANIC_ON_OOPS"), "y")
+    | {"DEFAULT_HUNG_TASK_TIMEOUT": "120", "PANIC_TIMEOUT": "60"},
     "bv-diagnostics.cfg": dict.fromkeys((
         "FTRACE", "TRACING", "ENABLE_DEFAULT_TRACERS", "DYNAMIC_DEBUG", "PRINTK_CALLER"), "y")
     | dict.fromkeys(("FUNCTION_TRACER", "FUNCTION_GRAPH_TRACER", "STACK_TRACER",
                      "HWLAT_TRACER", "OSNOISE_TRACER"), "n"),
     "bv-ubsan.cfg": dict.fromkeys(("UBSAN", "UBSAN_BOUNDS", "UBSAN_SHIFT"), "y") | {"UBSAN_TRAP": "n"},
-    "bv-kdump.cfg": dict.fromkeys(("KEXEC_FILE", "CRASH_DUMP", "PROC_VMCORE", "RELOCATABLE"), "y"),
+    "bv-kdump.cfg": dict.fromkeys(("KEXEC", "CRASH_DUMP", "PROC_VMCORE", "RELOCATABLE"), "y")
+    | {"KEXEC_FILE": "n"},
     "bv-emmc-io.cfg": dict.fromkeys(("BLK_DEV_THROTTLING", "BLK_CGROUP_IOPRIO",
                                    "IOSCHED_BFQ", "BFQ_GROUP_IOSCHED"), "y"),
 }

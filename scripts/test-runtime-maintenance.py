@@ -33,6 +33,7 @@ class BootMetricsTest(unittest.TestCase):
             self.assertIn("unit=beaglev-rt-led.service\nLoadState=loaded\nActiveEnterTimestampMonotonic=12345\n",
                           result.stdout)
             self.assertIn("unit=bv-rauc-mark-good.service\n", result.stdout)
+            self.assertIn("unit=sshd.service\n", result.stdout)
             self.assertIn("unit=unbound.service\nLoadState=loaded\nActiveEnterTimestampMonotonic=0\n", result.stdout)
             failure = subprocess.run(command, env={**env, "BV_FAIL_UNIT": "data.mount"},
                                      capture_output=True, text=True)

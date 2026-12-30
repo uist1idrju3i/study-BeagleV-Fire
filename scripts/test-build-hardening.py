@@ -80,7 +80,7 @@ class BuildHardeningTest(unittest.TestCase):
             *((original.replace(f"CONFIG_{name}=y", f"CONFIG_{name}=n"), f"CONFIG_{name} expected y")
               for name in ("BLK_CGROUP", "BLK_CGROUP_IOCOST", "CGROUP_PIDS", "EDAC",
                            "TRACING", "UBSAN_BOUNDS", "CRASH_DUMP", "BFQ_GROUP_IOSCHED")),
-            (original + "\nCONFIG_KEXEC=y\n", "CONFIG_KEXEC expected n"),
+            (original + "\nCONFIG_KEXEC_FILE=y\n", "CONFIG_KEXEC_FILE expected n"),
         ):
             config.write_text(contents)
             result = self.check("--kconfig", config)
@@ -133,7 +133,8 @@ class BuildHardeningTest(unittest.TestCase):
     def test_systemd_runtime_dependencies(self):
         env = self.root / "systemd.env"
         header = ('PN="systemd"\nMACHINE="beaglev-fire"\n'
-                  'PACKAGECONFIG="audit no-dns-fallback no-ntp-fallback pni-names pstore resolved seccomp zstd"\n')
+                  'PACKAGECONFIG="apparmor coredump default-compression-zstd audit no-dns-fallback '
+                  'no-ntp-fallback pni-names pstore resolved seccomp zstd"\n')
         deps = "libseccomp libacl libzstd audit"
         for value, missing in ((deps, None), ("", "audit, libacl, libseccomp, libzstd"),
                                (deps.replace("libacl", ""), "libacl")):

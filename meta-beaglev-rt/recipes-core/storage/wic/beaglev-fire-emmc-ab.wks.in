@@ -8,5 +8,5 @@ part --source rawcopy --sourceparams="file=${IMGDEPLOYDIR}/${IMAGE_LINK_NAME}.sl
 part --source rawcopy --sourceparams="file=${IMGDEPLOYDIR}/${IMAGE_LINK_NAME}.slot/boot.img" --part-name bv-boot-b --fixed-size 64M --align 4096
 part --source rawcopy --sourceparams="file=${IMGDEPLOYDIR}/${IMAGE_LINK_NAME}.slot/rootfs.img" --part-name bv-root-b --fixed-size 2048M --align 4096
 part --source rawcopy --sourceparams="file=${IMGDEPLOYDIR}/${IMAGE_LINK_NAME}.slot/verity.img" --part-name bv-verity-b --fixed-size 64M --align 4096
-part /data --fstype=btrfs --label bv-data --part-name bv-data --fixed-size 9200M --align 4096
+part /data --fstype=btrfs --mkfs-extraopts="--checksum xxhash" --label bv-data --part-name bv-data --fixed-size 9200M --align 4096
 bootloader --ptable gpt

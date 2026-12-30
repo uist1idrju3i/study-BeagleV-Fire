@@ -53,7 +53,7 @@ do_install() {
     install -m 0644 ${UNPACKDIR}/bv-network-drops.timer ${D}${systemd_system_unitdir}/
     sed -e 's|@SBINDIR@|${sbindir}|g' -e 's|@SYSCONFDIR@|${sysconfdir}|g' \
         ${UNPACKDIR}/bv-firewall.service > ${D}${systemd_system_unitdir}/bv-firewall.service
-    for unit in systemd-networkd.service sshd.socket; do
+    for unit in systemd-networkd.service sshd.service; do
         install -D -m 0644 ${UNPACKDIR}/10-bv-firewall.conf \
             ${D}${systemd_system_unitdir}/$unit.d/10-bv-firewall.conf
     done

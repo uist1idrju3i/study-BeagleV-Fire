@@ -38,11 +38,13 @@ if [[ ${1:-} == --collect ]]; then
     cp pn-buildlist "$out/"
     capture "$image" image 'MACHINE|PN|PACKAGE_INSTALL|PACKAGE_INSTALL_ATTEMPTONLY|PACKAGE_EXCLUDE|NO_RECOMMENDATIONS|IMAGE_FSTYPES|IMAGE_BOOT_FILES|WIC_CREATE_EXTRA_ARGS|WKS_FILE|WKS_FILE_DEPENDS|IMAGE_FEATURES'
     capture virtual/kernel kernel 'MACHINE|DISTRO|KERNEL_PACKAGE_NAME|KERNEL_VERSION|LINUX_VERSION'
-    capture linux-yocto-fitimage fit 'MACHINE|DISTRO|KERNEL_PACKAGE_NAME|PKGV|KERNEL_ARTIFACT_NAME|KERNEL_FIT_NAME|INITRAMFS_IMAGE|FIT_SUPPORTED_INITRAMFS_FSTYPES'
+    capture linux-yocto-fitimage fit 'MACHINE|DISTRO|KERNEL_PACKAGE_NAME|PKGV|KERNEL_ARTIFACT_NAME|KERNEL_FIT_NAME|INITRAMFS_IMAGE|FIT_SUPPORTED_INITRAMFS_FSTYPES|FIT_HASH_ALG'
     capture systemd systemd 'MACHINE|PN|PACKAGECONFIG|RDEPENDS:systemd|CFLAGS|CXXFLAGS|CPPFLAGS|TARGET_CC_ARCH|DISTRO_FEATURES|OPTLEVEL'
     for recipe in nftables btrfs-tools dbus glib-2.0; do
         capture "$recipe" "$recipe" 'MACHINE|PN|PACKAGECONFIG|PTEST_ENABLED|GI_DATA_ENABLED'
     done
+    capture apparmor apparmor 'MACHINE|PN|PACKAGECONFIG|SYSTEMD_AUTO_ENABLE'
+    capture cryptsetup cryptsetup 'MACHINE|PN|PACKAGECONFIG'
     exit 0
 fi
 
@@ -72,7 +74,8 @@ for variant in dev release; do
     python3 scripts/check-fitimage-version.py --kernel-env "$out/kernel.env" --fitimage-env "$out/fit.env"
     python3 scripts/check-package-policy.py \
         --systemd-env "$out/systemd.env" --nftables-env "$out/nftables.env" \
-        --btrfs-tools-env "$out/btrfs-tools.env" --dbus-env "$out/dbus.env" --glib-2.0-env "$out/glib-2.0.env"
+        --btrfs-tools-env "$out/btrfs-tools.env" --dbus-env "$out/dbus.env" --glib-2.0-env "$out/glib-2.0.env" \
+        --apparmor-env "$out/apparmor.env" --cryptsetup-env "$out/cryptsetup.env"
     python3 scripts/check-build-hardening.py --env "$out/systemd.env"
 done
 python3 scripts/check-image-packages.py requests "$work/dev/image.env" "$work/release/image.env"
