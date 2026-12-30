@@ -47,6 +47,8 @@ class BuildHardeningTest(unittest.TestCase):
             ("", "missing"),
             (original.replace("CONFIG_DEBUG_WX=y", "CONFIG_DEBUG_WX=n"), "CONFIG_DEBUG_WX expected y"),
             (original + "\nCONFIG_BPF_SYSCALL=y\n", "CONFIG_BPF_SYSCALL expected n"),
+            *((original.replace(f"CONFIG_{name}=y", f"CONFIG_{name}=n"), f"CONFIG_{name} expected y")
+              for name in ("BLK_CGROUP", "BLK_CGROUP_IOCOST", "CGROUP_PIDS")),
         ):
             config.write_text(contents)
             result = self.check("--kconfig", config)
