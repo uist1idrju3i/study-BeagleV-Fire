@@ -6,5 +6,5 @@
 # tunables/, which are required to parse the product policies.
 do_install:append() {
     find "${D}${sysconfdir}/apparmor.d" -mindepth 1 -maxdepth 1 -type f -delete
-    rm -rf "${D}${datadir}/apparmor/extra-profiles"
+    rm -rf "${D}${datadir}/apparmor/extra-profiles" "${D}${sysconfdir}/apparmor.d/apache2.d"
 }
