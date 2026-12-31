@@ -416,9 +416,8 @@ static void *run_wamr_leds(void *arg)
         pthread_kill(d->supervisor, SIGUSR1);
         return NULL;
     }
-    pthread_cleanup_push(bv_wamr_leave, NULL);
     run_leds(d);
-    pthread_cleanup_pop(1);
+    bv_wamr_leave(NULL);
     return NULL;
 }
 #endif
