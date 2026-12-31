@@ -350,6 +350,8 @@ def check_irq():
 def check_kas():
     kas = ROOT / "kas"
     check_ramoops(kas / "product/beaglev-fire-rt.yml")
+    contains(kas / "product/beaglev-fire-rt.yml",
+             'DISTRO_FEATURES:remove = "ptest gobject-introspection-data"')
     image = LAYER / "recipes-core/images/beaglev-rt-image.bb"
     contains(image, 'NO_RECOMMENDATIONS = "1"',
              'IMAGE_INSTALL:append = " libseccomp ncurses-terminfo-base"',

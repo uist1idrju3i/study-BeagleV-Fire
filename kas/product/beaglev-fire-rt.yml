@@ -24,7 +24,7 @@ local_conf_header:
   beaglev-rt: |
     require conf/distro/include/lto.inc
     DISTRO_FEATURES:append = " ipv6 systemd-resolved rauc lto apparmor"
-    DISTRO_FEATURES:remove = "ptest"
+    DISTRO_FEATURES:remove = "ptest gobject-introspection-data"
     SKIP_META_SECURITY_SANITY_CHECK = "1"
     LTO:pn-apparmor = ""
     LTO:pn-e2fsprogs = ""
