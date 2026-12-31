@@ -6,7 +6,7 @@ HSS は eNVM の初期ファームウェアです。eMMC の `bv-hss` にある 
 
 ## U-Boot のコンパイラ設定
 
-RT 製品の `u-boot-mchp_%.bbappend` は `EXTRA_OEMAKE:append:beaglev-fire` で、U-Boot の Kbuild に `KCFLAGS` を一つの make 引数として渡します。適用する 6 オプションと CFR などを見送った理由は、[カーネルと U-Boot のコンパイラ設定](build-options.md#カーネルと-u-boot-のコンパイラ設定)にまとめています。この設定は起動引数や FIT の圧縮・検査方式を変えません。
+RT 製品の `u-boot-mchp_%.bbappend` は `EXTRA_OEMAKE:append:beaglev-fire` で、U-Boot の Kbuild に `KCFLAGS` を一つの make 引数として渡す設定です。`bv-hardening.cfg` は `CONFIG_STACKPROTECTOR=y` を追加し、スタック破壊の検査を有効にします。適用する 6 オプションと CFR などを見送った理由は、[カーネルと U-Boot のコンパイラ設定](build-options.md#カーネルと-u-boot-のコンパイラ設定)にまとめています。この設定は起動引数や FIT の圧縮・検査方式を変えません。
 
 ## スロット選択
 

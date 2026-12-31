@@ -28,20 +28,34 @@ class BuildHardeningTest(unittest.TestCase):
                   "-fharden-control-flow-redundancy -fstrub=relaxed")
         expected = ('MACHINE="beaglev-fire"\n'
                     'DISTRO_FEATURES="systemd lto"\n'
-                    'TARGET_CC_ARCH="-fstack-clash-protection -D_FORTIFY_SOURCE=3"\n'
+                    'TARGET_CC_ARCH="-fstack-protector-strong -fstack-clash-protection -D_FORTIFY_SOURCE=3 '
+                    '-Wformat -Wformat-security -Werror=format-security"\n'
+                    'TARGET_LDFLAGS="-Wl,-z,relro,-z,now -Wl,-z,noexecstack"\n'
                     f'export CFLAGS="-O2 -mtune=sifive-5-series -ftrivial-auto-var-init=zero -fstrict-flex-arrays=3 {common}"\n'
                     f'export CXXFLAGS="-O2 -D_GLIBCXX_ASSERTIONS {common}"\n')
+        def without_flag(contents, flag):
+            for old, new in ((f'"{flag} ', '"'), (f' {flag}"', '"'), (f' {flag} ', ' '),
+                             (f'"{flag}"', '""')):
+                if old in contents:
+                    return contents.replace(old, new, 1)
+            raise AssertionError(f"flag not present: {flag}")
+
         env.write_text(expected)
         result = self.check("--env", env)
         self.assertEqual(result.returncode, 0, result.stderr)
-        for flag in ("-fstack-clash-protection", "-mtune=sifive-5-series", "-D_FORTIFY_SOURCE=3",
-                     "-ftrivial-auto-var-init=zero", "-fstrict-flex-arrays=3", "-D_GLIBCXX_ASSERTIONS",
-                     *common.split(), "lto"):
+        for flag in ("-fstack-protector-strong", "-fstack-clash-protection", "-mtune=sifive-5-series",
+                     "-D_FORTIFY_SOURCE=3", "-Wformat", "-Wformat-security", "-Werror=format-security",
+                     "-Wl,-z,relro,-z,now", "-Wl,-z,noexecstack", "-ftrivial-auto-var-init=zero",
+                     "-fstrict-flex-arrays=3", "-D_GLIBCXX_ASSERTIONS", *common.split(), "lto"):
             with self.subTest(flag=flag):
-                env.write_text(expected.replace(flag, ""))
+                env.write_text(without_flag(expected, flag))
                 result = self.check("--env", env)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(f"missing {flag}", result.stderr)
+        env.write_text(expected.replace('DISTRO_FEATURES="systemd lto"', 'DISTRO_FEATURES="systemd lto ptest"'))
+        result = self.check("--env", env)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("DISTRO_FEATURES must not contain ptest", result.stderr)
 
         for recipe, flag in (("glibc", "-fharden-control-flow-redundancy"),
                              ("busybox", "-fstrict-flex-arrays=3"), ("acl", "-fstrict-flex-arrays=3")):
@@ -92,6 +106,14 @@ class BuildHardeningTest(unittest.TestCase):
                 result = self.check("--uboot-env", env)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn("one KCFLAGS assignment", result.stderr)
+        config = self.root / "u-boot.config"
+        config.write_text("CONFIG_STACKPROTECTOR=y\n")
+        result = self.check("--uboot-config", config)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config.write_text("# CONFIG_STACKPROTECTOR is not set\n")
+        result = self.check("--uboot-config", config)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("CONFIG_STACKPROTECTOR expected y", result.stderr)
 
     def test_resolved_kconfig(self):
         config = self.root / ".config"
@@ -109,7 +131,14 @@ class BuildHardeningTest(unittest.TestCase):
             *((original.replace(f"CONFIG_{name}=y", f"CONFIG_{name}=n"), f"CONFIG_{name} expected y")
               for name in ("BLK_CGROUP", "BLK_CGROUP_IOCOST", "CGROUP_PIDS", "EDAC",
                            "TRACING", "UBSAN_BOUNDS", "CRASH_DUMP", "BFQ_GROUP_IOSCHED",
-                           "INIT_STACK_ALL_ZERO", "ZERO_CALL_USED_REGS")),
+                           "INIT_STACK_ALL_ZERO", "ZERO_CALL_USED_REGS", "VMAP_STACK", "KFENCE",
+                           "INIT_ON_ALLOC_DEFAULT_ON", "INIT_ON_FREE_DEFAULT_ON")),
+            (original.replace("# CONFIG_KFENCE_DEFERRABLE is not set", "CONFIG_KFENCE_DEFERRABLE=y"),
+             "CONFIG_KFENCE_DEFERRABLE expected n"),
+            (original.replace("CONFIG_KFENCE_SAMPLE_INTERVAL=100", "CONFIG_KFENCE_SAMPLE_INTERVAL=10"),
+             "CONFIG_KFENCE_SAMPLE_INTERVAL expected 100"),
+            (original.replace("CONFIG_KFENCE_NUM_OBJECTS=255", "CONFIG_KFENCE_NUM_OBJECTS=63"),
+             "CONFIG_KFENCE_NUM_OBJECTS expected 255"),
             (original + "\nCONFIG_KEXEC_FILE=y\n", "CONFIG_KEXEC_FILE expected n"),
         ):
             config.write_text(contents)
@@ -154,11 +183,23 @@ class BuildHardeningTest(unittest.TestCase):
             ('PTEST_ENABLED="0"\n', "PACKAGECONFIG is missing"),
             ('PACKAGECONFIG="json"\nPTEST_ENABLED="0"\n', "PACKAGECONFIG forbidden: json"),
             ('PACKAGECONFIG=""\nPTEST_ENABLED="1"\n', "PTEST_ENABLED must be 0"),
+            ('PACKAGECONFIG=""\nPTEST_ENABLED="0"\nDISTRO_FEATURES="lto ptest"\n',
+             "DISTRO_FEATURES must not contain ptest"),
         ):
             env.write_text(header + contents)
             result = self.check("--nftables-env", env, script=script)
             self.assertEqual(result.returncode, 1)
             self.assertIn(message, result.stderr)
+        graph = self.root / "task-depends.dot"
+        graph.write_text('"acl.do_compile" [label="acl do_compile"]\n')
+        result = self.check("--task-graph", graph, script=script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for forbidden in ("do_compile_ptest_base", "do_install_ptest_base", "ptest-runner"):
+            with self.subTest(forbidden=forbidden):
+                graph.write_text(f'"acl.{forbidden}" [label="acl {forbidden}"]\n')
+                result = self.check("--task-graph", graph, script=script)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"dependency graph contains {forbidden}", result.stderr)
 
     def test_systemd_runtime_dependencies(self):
         env = self.root / "systemd.env"

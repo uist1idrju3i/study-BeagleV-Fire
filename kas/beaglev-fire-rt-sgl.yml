@@ -10,7 +10,7 @@ target: beaglev-rt-image-sgl
 local_conf_header:
   sgl: |
     TMPDIR = "${TOPDIR}/tmp-rt-sgl"
-    DISTRO_FEATURES:remove = "ptest zeroconf"
+    DISTRO_FEATURES:remove = "zeroconf"
     SGL_DEFAULT_EXTRA_RRECOMMENDS = ""
     BV_RAUC_COMPATIBLE = "beaglev-fire-rt-sgl"
     BV_RAUC_IMAGE = "beaglev-rt-image-sgl"

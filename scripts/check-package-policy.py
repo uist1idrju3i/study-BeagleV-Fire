@@ -24,8 +24,8 @@ FORBIDDEN = {
     "apparmor": {"python", "aa-decode"},
     "cryptsetup": {"cryptsetup", "integritysetup", "luks2-reencryption", "ssh-token"},
 }
-SETTINGS = {"nftables": ("PTEST_ENABLED", "0"), "glib-2.0": ("GI_DATA_ENABLED", "False"),
-            "apparmor": ("SYSTEMD_AUTO_ENABLE", "disable")}
+SETTINGS = {"glib-2.0": ("GI_DATA_ENABLED", "False"), "apparmor": ("SYSTEMD_AUTO_ENABLE", "disable")}
+DERIVED_SETTINGS = {"nftables": ("PTEST_ENABLED", "0")}
 SYSTEMD_DEPS = {"libseccomp", "libacl", "libzstd", "audit"}
 
 
@@ -44,6 +44,8 @@ def need_tokens(source, key, actual, *, allowed=(), blocked=()):
 
 def audit_product():
     env = variables(PRODUCT)
+    need_tokens(PRODUCT, "DISTRO_FEATURES:remove", set(env.get("DISTRO_FEATURES:remove", "").split()),
+                allowed={"ptest"})
     key = "RDEPENDS:${PN}:append:class-target:beaglev-fire"
     need_tokens(SYSTEMD_APPEND, key, set(variables(SYSTEMD_APPEND).get(key, "").split()), allowed=SYSTEMD_DEPS)
     for package, forbidden in FORBIDDEN.items():
@@ -60,6 +62,13 @@ def audit_product():
             raise ValueError(f"{PRODUCT}: {key}:pn-{package} must be {value}")
 
 
+def audit_task_graph(path):
+    graph = path.read_text()
+    for forbidden in ("do_compile_ptest_base", "do_install_ptest_base", "ptest-runner"):
+        if forbidden in graph:
+            raise ValueError(f"{path}: dependency graph contains {forbidden}")
+
+
 def audit_environment(package, path):
     env = variables(path)
     if env.get("MACHINE") != "beaglev-fire" or env.get("PN") != package:
@@ -70,10 +79,13 @@ def audit_environment(package, path):
                 allowed=REQUIRED.get(package, ()), blocked=FORBIDDEN[package])
     if package == "systemd":
         need_tokens(path, "RDEPENDS:systemd", set(env.get("RDEPENDS:systemd", "").split()), allowed=SYSTEMD_DEPS)
-    if package in SETTINGS:
-        key, value = SETTINGS[package]
-        if env.get(key) != value:
-            raise ValueError(f"{path}: {key} must be {value}")
+    if "ptest" in env.get("DISTRO_FEATURES", "").split():
+        raise ValueError(f"{path}: DISTRO_FEATURES must not contain ptest")
+    for source in (SETTINGS, DERIVED_SETTINGS):
+        if package in source:
+            key, value = source[package]
+            if env.get(key) != value:
+                raise ValueError(f"{path}: {key} must be {value}")
 
 
 def main():
@@ -83,8 +95,9 @@ def main():
                             help=f"bitbake -e {package} output")
     parser.add_argument("--dev-manifest", type=Path)
     parser.add_argument("--release-manifest", type=Path)
+    parser.add_argument("--task-graph", action="append", type=Path, default=[])
     args = vars(parser.parse_args())
-    dev, release = args.pop("dev_manifest"), args.pop("release_manifest")
+    dev, release, graphs = args.pop("dev_manifest"), args.pop("release_manifest"), args.pop("task_graph")
     if bool(dev) != bool(release):
         parser.error("--dev-manifest and --release-manifest must be supplied together")
     try:
@@ -92,6 +105,8 @@ def main():
         for package, path in args.items():
             if path is not None:
                 audit_environment(package, path)
+        for graph in graphs:
+            audit_task_graph(graph)
         if dev:
             compare_manifests(dev, release)
     except (OSError, ValueError) as error:

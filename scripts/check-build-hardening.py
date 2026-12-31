@@ -15,8 +15,13 @@ ROOT = Path(__file__).resolve().parents[1]
 PRODUCT = ROOT / "kas/product/beaglev-fire-rt.yml"
 FRAGMENT = ROOT / "meta-beaglev-rt/recipes-kernel/linux/files/bv-hardening.cfg"
 UBOOT_APPEND = ROOT / "meta-beaglev-rt/recipes-bsp/u-boot/u-boot-mchp_%.bbappend"
+UBOOT_FRAGMENT = ROOT / "meta-beaglev-rt/recipes-bsp/u-boot/files/bv-hardening.cfg"
 FORTIFY = "-D_FORTIFY_SOURCE=3"
 STACK_CLASH = "-fstack-clash-protection"
+STACK_PROTECTOR = "-fstack-protector-strong"
+FORMAT_FLAGS = ("-Wformat", "-Wformat-security", "-Werror=format-security")
+FULL_RELRO = "-Wl,-z,relro,-z,now"
+NOEXECSTACK = "-Wl,-z,noexecstack"
 FLEX = "-fstrict-flex-arrays=3"
 HARDCFR = "-fharden-control-flow-redundancy"
 C_FLAGS = ("-mtune=sifive-5-series", "-ftrivial-auto-var-init=zero", FLEX)
@@ -32,12 +37,14 @@ REMOVALS = {"glibc": {"CFLAGS": HARDCFR, "CXXFLAGS": HARDCFR},
 LTO_EXCLUSIONS = ("apparmor", "e2fsprogs", "mmc-utils")
 ENABLED = {
     "CGROUPS", "BLK_CGROUP", "BLK_CGROUP_IOCOST", "CGROUP_PIDS", "MEMCG",
-    "DEBUG_WX", "RANDOMIZE_KSTACK_OFFSET", "RANDOMIZE_KSTACK_OFFSET_DEFAULT",
+    "DEBUG_WX", "RANDOMIZE_KSTACK_OFFSET", "RANDOMIZE_KSTACK_OFFSET_DEFAULT", "VMAP_STACK",
+    "KFENCE", "INIT_ON_ALLOC_DEFAULT_ON", "INIT_ON_FREE_DEFAULT_ON",
     "SECURITY", "SECURITY_YAMA", "SECURITY_DMESG_RESTRICT", "FORTIFY_SOURCE", "HARDENED_USERCOPY",
     "SLAB_FREELIST_HARDENED", "SLAB_FREELIST_RANDOM", "RANDOM_KMALLOC_CACHES", "LIST_HARDENED",
     "SECCOMP", "SECCOMP_FILTER", "STACKPROTECTOR_STRONG", "INIT_STACK_ALL_ZERO", "ZERO_CALL_USED_REGS",
 }
-DISABLED = {"BPF_SYSCALL", "IO_URING", "DEVMEM", "DEBUG_FS", "KPROBES", "LEGACY_PTYS"}
+DISABLED = {"BPF_SYSCALL", "IO_URING", "DEVMEM", "DEBUG_FS", "KPROBES", "LEGACY_PTYS",
+            "KFENCE_DEFERRABLE", "KFENCE_STATIC_KEYS"}
 DIAGNOSTIC_POLICY = {
     "bv-seu-sefi.cfg": dict.fromkeys((
         "RAS", "EDAC", "DEBUG_KERNEL", "SOFTLOCKUP_DETECTOR", "HARDLOCKUP_DETECTOR",
@@ -81,9 +88,13 @@ def audit_flags(path, *, resolved=False, expected_recipe=None):
         if expected_recipe is not None and recipe != expected_recipe:
             raise ValueError(f"{path}: expected recipe {expected_recipe}, found {recipe or 'no PN'}")
         exclusions = REMOVALS.get(recipe, {})
-        security = tuple(flag for flag in (FORTIFY, STACK_CLASH)
-                         if recipe not in {"glibc", "glibc-testsuite", "gcc-runtime", "grub", "grub-efi"}
-                         and not (flag == FORTIFY and settings.get("OPTLEVEL") == "-O0"))
+        security_disabled = recipe in {"glibc", "glibc-testsuite", "gcc-runtime", "grub", "grub-efi"}
+        security = tuple(
+            flag for flag in (FORTIFY, STACK_CLASH, STACK_PROTECTOR, *FORMAT_FLAGS)
+            if not security_disabled
+            and not (flag in FORMAT_FLAGS and recipe in {"busybox", "gcc", "gn"})
+            and not (flag == FORTIFY and settings.get("OPTLEVEL") == "-O0")
+        )
         for variable, flags in (("CFLAGS", C_FLAGS), ("CXXFLAGS", CXX_FLAGS)):
             excluded = exclusions.get(variable)
             required = [flag for flag in (*flags, *COMMON_FLAGS, *security) if flag != excluded]
@@ -91,13 +102,18 @@ def audit_flags(path, *, resolved=False, expected_recipe=None):
                 raise ValueError(f"{path}: missing {variable}")
             effective = " ".join(settings.get(key, "") for key in ("TARGET_CC_ARCH", variable, "CPPFLAGS"))
             require_flags(path, effective, required, (excluded,) if excluded else ())
+        linker = " ".join(settings.get(key, "") for key in ("TARGET_LDFLAGS", "LDFLAGS"))
+        require_flags(path, linker, (FULL_RELRO, NOEXECSTACK))
         require_flags(path, settings.get("DISTRO_FEATURES", ""), ("lto",))
+        if "ptest" in settings.get("DISTRO_FEATURES", "").split():
+            raise ValueError(f"{path}: DISTRO_FEATURES must not contain ptest")
         if recipe in LTO_EXCLUSIONS and settings.get("LTO") != "":
             raise ValueError(f"{path}: LTO must be disabled for {recipe}")
         return
 
     require_flags(path, settings.get("lcl_maybe_fortify", ""), (FORTIFY,))
     require_flags(path, settings.get("SECURITY_STACK_PROTECTOR:append:class-target", ""), (STACK_CLASH,))
+    require_flags(path, settings.get("TARGET_LDFLAGS:append:class-target", ""), (NOEXECSTACK,))
     require_flags(path, settings.get("BV_TARGET_HARDENING_FLAGS", ""), COMMON_FLAGS)
     for variable, flags in (("CFLAGS", C_FLAGS), ("CXXFLAGS", CXX_FLAGS)):
         require_flags(path, settings.get(f"TARGET_{variable}:append:class-target:riscv64", ""),
@@ -125,6 +141,11 @@ def audit_uboot(path, *, resolved=False):
     kcflags = [arg.split("=", 1)[1] for arg in args if arg.startswith("KCFLAGS=")]
     if len(kcflags) != 1 or tuple(kcflags[0].split()) != UBOOT_FLAGS:
         raise ValueError(f"{path}: {variable} must pass the qualified U-Boot flags in one KCFLAGS assignment")
+    if not resolved:
+        if f"file://{UBOOT_FRAGMENT.name}" not in config:
+            raise ValueError(f"{path}: missing {UBOOT_FRAGMENT.name}")
+        if "CONFIG_STACKPROTECTOR=y" not in UBOOT_FRAGMENT.read_text().splitlines():
+            raise ValueError(f"{UBOOT_FRAGMENT}: CONFIG_STACKPROTECTOR must be enabled")
 
 
 def audit_kconfig(path, expected, *, resolved=False):
@@ -207,6 +228,7 @@ def main():
                         help="audit bitbake -e output and check its recipe identity; may be repeated")
     parser.add_argument("--kconfig", type=Path, help="resolved kernel .config")
     parser.add_argument("--uboot-env", type=Path, help="bitbake -e output for the BeagleV-Fire u-boot-mchp recipe")
+    parser.add_argument("--uboot-config", type=Path, help="resolved U-Boot .config")
     parser.add_argument("--elf-dir", type=Path, help="unpacked target rootfs for ELF checks")
     args = parser.parse_args()
     try:
@@ -215,7 +237,12 @@ def main():
         if args.uboot_env:
             audit_uboot(args.uboot_env, resolved=True)
             print("Build environment: BeagleV-Fire U-Boot KCFLAGS passed")
-        expected = dict.fromkeys(ENABLED, "y") | dict.fromkeys(DISABLED, "n") | {"DEFAULT_MMAP_MIN_ADDR": "65536"}
+        if args.uboot_config:
+            audit_kconfig(args.uboot_config, {"STACKPROTECTOR": "y"}, resolved=True)
+            print("Resolved U-Boot config: BeagleV-Fire stack protector passed")
+        expected = (dict.fromkeys(ENABLED, "y") | dict.fromkeys(DISABLED, "n")
+                    | {"DEFAULT_MMAP_MIN_ADDR": "65536", "KFENCE_SAMPLE_INTERVAL": "100",
+                       "KFENCE_NUM_OBJECTS": "255"})
         audit_kconfig(FRAGMENT, expected)
         append = (FRAGMENT.parent.parent / "linux-mchp_%.bbappend").read_text()
         if f"file://{FRAGMENT.name}" not in append:

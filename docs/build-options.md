@@ -39,6 +39,7 @@ RT 製品はこの SDK レシピを継承しません。独自のパッケージ
 |---|---|
 | `require conf/distro/include/lto.inc` | Yocto の LTO の設定を読み込む。対応する対象ではコンパイルとリンクをまたいで最適化する。 |
 | `DISTRO_FEATURES:append` | `ipv6` は IPv6、`systemd-resolved` はリゾルバー連携、`rauc` は更新、`lto` はリンク時最適化、`apparmor` はプロファイル制限を選ぶ。 |
+| `DISTRO_FEATURES:remove` | `ptest` を外す。Yocto 既定では選ばれるパッケージテストのビルドとパッケージ化を製品では行わない。 |
 | `SKIP_META_SECURITY_SANITY_CHECK` | `1`。製品の機能選択を使い、meta-security の distro の事前確認を省く。 |
 | `LTO:pn-apparmor` | 空にして AppArmor を LTO の対象外にする。 |
 | `LTO:pn-e2fsprogs` | 空にして e2fsprogs を LTO の対象外にする。 |
@@ -49,15 +50,15 @@ RT 製品はこの SDK レシピを継承しません。独自のパッケージ
 | `PACKAGECONFIG:remove:pn-apparmor` | `python` と `aa-decode` を外し、プロファイルに必要なパーサーを使う。 |
 | `SYSTEMD_AUTO_ENABLE:pn-apparmor` | `disable`。上流の一括起動ではなく、製品のローダーで対象とモードを選ぶ。 |
 | `PACKAGECONFIG:pn-openssh` | `systemd-sshd-service-mode` で systemd サービスを使い、`hostkey-ecdsa` で ECDSA ホスト鍵を選ぶ。 |
-| `PACKAGECONFIG:remove:pn-nftables` | `python`、`readline`、`json` を外し、非対話型のルール適用に絞る。 |
-| `PTEST_ENABLED:pn-nftables` | `0`。製品に nftables の ptest を入れない。 |
+| `PACKAGECONFIG:remove:pn-nftables` | `python`、`readline`、`json` を外し、非対話型のルール適用に絞る。ptest は個別指定ではなく製品共通の `DISTRO_FEATURES:remove` で無効にする。 |
 | `PACKAGECONFIG:remove:pn-btrfs-tools` | `python`、`convert`、`zoned` を外す。 |
 | `PACKAGECONFIG:remove:pn-dbus` | `traditional-activation` と `user-session` を外す。 |
 | `PACKAGECONFIG:remove:pn-glib-2.0` | `introspection` を外す。 |
 | `GI_DATA_ENABLED:pn-glib-2.0` | `False`。GLib のイントロスペクションデータを生成しない。 |
 | `MCHP_FEATURES:remove` | `mchp-autoresize` を外し、製品の GPT 配置を維持する。 |
 | `lcl_maybe_fortify` | `OPTLEVEL` が `-O0` でないビルドで `-D_FORTIFY_SOURCE=3` を使う。 |
-| `SECURITY_STACK_PROTECTOR:append:class-target` | `-fstack-clash-protection`。大きくスタックを伸ばす際に保護ページを飛び越えにくくする。 |
+| `SECURITY_STACK_PROTECTOR:append:class-target` | `-fstack-clash-protection`。大きくスタックを伸ばす際に保護ページを飛び越えにくくする。Yocto 既定の `-fstack-protector-strong` と書式文字列の検査も対象に入る。 |
+| `TARGET_LDFLAGS:append:class-target` | `-Wl,-z,noexecstack`。ELF のスタックを明示して非実行にする。Yocto 既定の `-Wl,-z,relro,-z,now` と `--as-needed` も対象に入る。 |
 | `BV_TARGET_HARDENING_FLAGS` | 下表の共通フラグ。 |
 | `TARGET_CFLAGS:append:class-target:riscv64` | 対象 C への CPU 調整、ローカル変数の初期化、柔軟配列の扱い、共通フラグ。 |
 | `TARGET_CXXFLAGS:append:class-target:riscv64` | 対象 C++ への標準ライブラリの検査と共通フラグ。 |
@@ -85,13 +86,17 @@ RT 製品はこの SDK レシピを継承しません。独自のパッケージ
 | `KERNEL_EXTRA_ARGS:append:beaglev-fire` | `KCFLAGS=-mtune=sifive-5-series` をカーネルにも適用する。 |
 | `EXTRA_OEMAKE:append:beaglev-fire` | `KBUILD_RELATIVE_SRCTREE=1` で相対ソースパスを使う。 |
 
+LTO は glibc、GCC ランタイム、libgcc、BusyBox、libxcrypt、curl、libcap、libbsd、sqlite3 などが上流 `lto.inc` で除外されます。低層ライブラリ、ツールチェーン、静的ライブラリの再現性に関わるため、製品側で無理に外しません。製品側の追加除外では、e2fsprogs は fat LTO object が残すパスと staticdev の buildpaths QA を避けます。mmc-utils は `_FORTIFY_SOURCE=3` と LTO を組み合わせた際の誤検出に対応する上流修正を取り込み、対象コンパイラで確認できた段階で再検討します。AppArmor は除外理由の再現と対象コンパイルが必要です。
+
 CFR（制御フローの冗長検査）は、対象の RISC-V ユーザー空間の C/C++ レシピに適用する機能です。RT 共通の `TARGET_CFLAGS` と `TARGET_CXXFLAGS` が `-fharden-control-flow-redundancy` を加えます。ただし glibc では両方のフラグ一覧から CFR を外し、カーネルと U-Boot にも適用しません。
 
-カーネルの Yocto クラスはカーネル本体とモジュールのコンパイル前に `CFLAGS`、`CPPFLAGS`、`CXXFLAGS`、`LDFLAGS` を環境から外します。製品レシピが Kbuild に渡す追加の `KCFLAGS` は `-mtune=sifive-5-series` だけです。カーネル側の保護は [Kconfig の設定](kernel-configuration.md)で確認できます。たとえば `CONFIG_STACKPROTECTOR_STRONG` と `CONFIG_FORTIFY_SOURCE` は有効ですが、CFR とは別の機能です。
+カーネルの Yocto クラスはカーネル本体とモジュールのコンパイル前に `CFLAGS`、`CPPFLAGS`、`CXXFLAGS`、`LDFLAGS` を環境から外します。製品レシピが Kbuild に渡す追加の `KCFLAGS` は `-mtune=sifive-5-series` だけです。カーネル側の保護は [Kconfig の設定](kernel-configuration.md)を参照してください。有効化する対象は `CONFIG_STACKPROTECTOR_STRONG`、`CONFIG_FORTIFY_SOURCE`、`CONFIG_VMAP_STACK`、`CONFIG_KFENCE`、`CONFIG_INIT_ON_ALLOC_DEFAULT_ON`、`CONFIG_INIT_ON_FREE_DEFAULT_ON` です。これらは CFR とは別の機能で、KFENCE と解放時ゼロ化の RT 遅延は実機で別に測定します。
 
 `linux-mchp_%.bbappend` の `FILESEXTRAPATHS:prepend` の探索先はカーネルディレクトリとストレージ設定です。`SRC_URI:append:beaglev-fire` で製品カーネルの設定断片とパッチを登録します。`SRC_URI:append:beaglev-fire:sgl` は SGL の監査断片、`DEPENDS:append:beaglev-fire` は圧縮用の `lz4-native` の追加指定です。
 
 HSS payload のホスト側ジェネレーターは `DEPENDS:append` で `openssl-native` を指定し、`CLEANBROKEN = "1"` で上流の clean を呼ばないようにします。
+
+U-Boot は `bv-hardening.cfg` で `CONFIG_STACKPROTECTOR=y` を追加します。U-Boot の LTO は RISC-V を対象外とする上流の制約があり、`MMU_PGPROT` は RISC-V のページ属性変更と linker script の対応がないため適用しません。
 
 ### カーネルと U-Boot のコンパイラ設定
 
@@ -107,6 +112,7 @@ HSS payload のホスト側ジェネレーターは `DEPENDS:append` で `openss
 | `-fharden-control-flow-redundancy` | RISC-V vDSO から `__hardcfr_check` への参照が生じ、動的再配置の検査に失敗したため指定しない。 | 専用の libgcc 代替を使う構成のため、GCC の検査関数への依存を追加しない。 |
 | `-fstrub=relaxed` | 全関数のスタックを消去する指定ではないため見送り。 | 同左。 |
 | `-fstack-clash-protection` | Kbuild は `randomize_kstack_offset` で到達不能なスタックプローブが生成されるため `-fno-stack-clash-protection` を指定する。この設定を維持。 | 初期スタックや再配置への影響が未検証のため見送り。 |
+| `-fstack-protector-strong` | `CONFIG_STACKPROTECTOR_STRONG=y` で有効。 | `CONFIG_STACKPROTECTOR=y` で有効。RISC-V 対応経路があり、BeagleV-Fire は SPL を使わないため proper の設定で足りる。上流実装の guard は固定値なので、カナリアを知っている攻撃者への効果は限定的だが破壊の検出には使える。 |
 
 ### CFR を追加する場合の難しさ
 
@@ -183,7 +189,7 @@ HSS payload のホスト側ジェネレーターは `DEPENDS:append` で `openss
 | `libseccomp` | システムコール制限 |
 | `ncurses-terminfo-base` | 基本端末データ |
 
-`IMAGE_INSTALL` と `IMAGE_INSTALL:append` は上表の共通パッケージを指定します。dev は共通レシピをそのまま読みます。SGL は同じ共通レシピがベースです。SGL では `inherit_defer` で `sgl-image-common` を条件付きで継承します。`COMPATIBLE_MACHINE` は通常一致しない設定とし、`COMPATIBLE_MACHINE:sgl` で BeagleV-Fire だけを許可します。SGL は `DISTRO_FEATURES:remove` で `ptest` と `zeroconf` を外し、`SGL_DEFAULT_EXTRA_RRECOMMENDS` は空です。`IMAGE_FEATURES:remove` は `debug-tweaks`、`allow-empty-password`、`allow-root-login`、`empty-root-password`、`post-install-logging`、`package-management`、`zeroconf-networking` を外します。共通のパッケージ指定は同じでも、SGL の最終マニフェストが同一であることは別に確認が必要です。
+`IMAGE_INSTALL` と `IMAGE_INSTALL:append` は上表の共通パッケージを指定します。dev は共通レシピをそのまま読みます。SGL は同じ共通レシピがベースです。SGL では `inherit_defer` で `sgl-image-common` を条件付きで継承します。`COMPATIBLE_MACHINE` は通常一致しない設定とし、`COMPATIBLE_MACHINE:sgl` で BeagleV-Fire だけを許可します。製品共通設定が `ptest` を外し、SGL はさらに `zeroconf` を外す構成です。`SGL_DEFAULT_EXTRA_RRECOMMENDS` は空です。`IMAGE_FEATURES:remove` は `debug-tweaks`、`allow-empty-password`、`allow-root-login`、`empty-root-password`、`post-install-logging`、`package-management`、`zeroconf-networking` を外します。共通のパッケージ指定は同じでも、SGL の最終マニフェストが同一であることは別に確認が必要です。
 
 | initramfs 設定 | 値と用途 |
 |---|---|
