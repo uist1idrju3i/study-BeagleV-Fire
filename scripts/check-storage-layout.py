@@ -95,10 +95,16 @@ def check():
     need(tuple(partitions) == LAYOUT, "Wic geometry differs from the provisioner")
     boot = (STORAGE / "files/bv-ab-boot.cmd").read_text()
     product = (LAYER.parent / "kas/product/beaglev-fire-rt.yml").read_text()
-    need('UBOOT_ENTRYPOINT:beaglev-fire = "0x8c000000"' in product and
-         'UBOOT_LOADADDRESS:beaglev-fire = "0x8c000000"' in product,
-         "the hardened kernel must load inside the contiguous cached DDR window")
-    need("setenv bv_fitaddr 0x81000000" in boot, "FIT staging must stay clear of kernel decompression")
+    need('FIT_ADDRESS_CELLS:beaglev-fire = "2"' in product and
+         'UBOOT_ENTRYPOINT:beaglev-fire = "0x10 0x22000000"' in product and
+         'UBOOT_LOADADDRESS:beaglev-fire = "0x10 0x22000000"' in product,
+         "the hardened kernel must load inside the contiguous high cached DDR window")
+    need("setenv bv_fitaddr 0x90000000" in boot,
+         "FIT staging must remain compatible with existing boot scripts and stay clear of kernel decompression")
+    uboot = (LAYER / "recipes-bsp/u-boot/u-boot-mchp_%.bbappend").read_text()
+    need("0001-riscv-dts-beaglev-fire-expose-high-memory.patch" in uboot and
+         (LAYER / "recipes-bsp/u-boot/files/0001-riscv-dts-beaglev-fire-expose-high-memory.patch").is_file(),
+         "U-Boot must expose the high cached DDR bank to bootm")
     slot_args = next((line for line in boot.splitlines()
                       if "setenv bootargs" in line and "rauc.slot=" in line), "")
     need({"ro", "panic=60", "quiet", "earlycon", "printk.time=1", "swiotlb=16384",
