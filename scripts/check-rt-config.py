@@ -55,6 +55,29 @@ def check_led_comparisons():
     contains(LAYER / "recipes-core/apparmor/beaglev-rt-apparmor.bb",
              'comparisons="' + " ".join(names) + '"')
 
+    comparison = (recipes / "beaglev-rt-led-comparison.bb").read_text()
+    require("file://wasm-micro-runtime" in comparison,
+            "WAMR: recipe must use the vendored submodule")
+    require("codeload.github.com" not in comparison,
+            "WAMR: generated codeload archives are not stable build inputs")
+    require("-DWAMR_ROOT_DIR=${S}/wasm-micro-runtime" in comparison,
+            "WAMR: CMake must use the unpacked vendored source")
+    require("python do_fetch:prepend()" in comparison and "ls-files" in comparison and "rev-parse" in comparison,
+            "WAMR: fetch must compare the submodule checkout with the pinned gitlink")
+    require("${THISDIR}/../../../.git/index:True" in comparison,
+            "WAMR: gitlink changes must retrigger fetch validation")
+    link = LED / "wasm-micro-runtime"
+    require(link.is_symlink() and str(link.readlink()) == "../../../../vendor/wasm-micro-runtime",
+            "WAMR: recipe symlink must select vendor/wasm-micro-runtime")
+    require((ROOT / "vendor/wasm-micro-runtime/LICENSE").is_file(),
+            "WAMR: initialize vendor/wasm-micro-runtime before building")
+    modules = (ROOT / ".gitmodules").read_text()
+    require('branch = release/2.4.x' in modules and 'shallow = true' in modules,
+            "WAMR: submodule must track the upstream 2.4 maintenance branch shallowly")
+    dependabot = (ROOT / ".github/dependabot.yml").read_text()
+    require('package-ecosystem: "gitsubmodule"' in dependabot,
+            "WAMR: Dependabot must monitor git submodules")
+
 
 def check_cpu_and_kernel():
     contains(
