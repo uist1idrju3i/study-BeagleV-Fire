@@ -3,7 +3,7 @@ if test -z "${BOOT_A_LEFT}"; then setenv BOOT_A_LEFT 3; fi
 if test -z "${BOOT_B_LEFT}"; then setenv BOOT_B_LEFT 3; fi
 
 setenv bv_baseargs "${bootargs}"
-setenv bv_fitaddr 0x90000000
+setenv bv_fitaddr 0x81000000
 for slot in ${BOOT_ORDER}; do
     setenv bv_part
     if test "${slot}" = A && test "${BOOT_A_LEFT}" -gt 0; then

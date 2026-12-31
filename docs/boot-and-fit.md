@@ -15,7 +15,7 @@ RT 製品の `u-boot-mchp_%.bbappend` は `EXTRA_OEMAKE:append:beaglev-fire` で
 | 項目 | 値と用途 |
 |---|---|
 | `bv_baseargs` | 元の `bootargs` を保持し、試行のたびに戻す。 |
-| `bv_fitaddr` | `0x90000000`。FIT を受け取るメモリアドレス。`0x80200000` へ展開する hardening 済み kernel と重ならない位置にする。 |
+| `bv_fitaddr` | `0x81000000`。FIT を受け取るメモリアドレス。kernel は低位 cached DDR `0x8c000000` へ展開し、FIT staging は kernel・initramfs・FDT の範囲と重ならない `memory@80000000` 側に置く。 |
 | `bv_part` | eMMC 0 上の起動区画番号。A は `4`、B は `7`。 |
 | `bv_rootpart`・`bv_hashpart` | 起動区画番号にそれぞれ `1`、`2` を加える。 |
 | `bv_root`・`bv_hash` | root とハッシュ区画の GPT PARTUUID。 |
@@ -23,6 +23,8 @@ RT 製品の `u-boot-mchp_%.bbappend` は `EXTRA_OEMAKE:append:beaglev-fire` で
 | `bv_roothash` | FIT ルートノードの `bv,root-hash` を読む。 |
 | `bootm start`・`bootm loados`・`bootm ramdisk`・`bootm prep` | FIT の解析、OS と ramdisk の準備、起動前処理を順に実行する。 |
 | `design_overlays`・`bootm go` | BSP のオーバーレイ処理を呼び出し、カーネルへ制御を渡す。 |
+
+hardening 済み kernel は 64 MiB の `memory@80000000` には収まりません。そこで 128 MiB の低位 cached DDR `memory@8a000000` の上位側を kernel に使い、`UBOOT_ENTRYPOINT` と `UBOOT_LOADADDRESS` を `0x8c000000` にします。`memory@8a000000` の先頭から kernel 手前までの 32 MiB は FDT と initramfs の初期・再配置に使い、kernel は `0x92000000` までの 96 MiB 以内に収める必要があります。 |
 
 ## U-Boot が渡す引数
 
@@ -62,7 +64,7 @@ RT 製品の `u-boot-mchp_%.bbappend` は `EXTRA_OEMAKE:append:beaglev-fire` で
 | 設定 | 要求値 | 製品で指定する理由 |
 |---|---|---|
 | `CONFIG_LZ4` | `y` | LZ4 圧縮の FIT を扱う。 |
-| `CONFIG_SYS_BOOTM_LEN` | `0x8000000` | 展開後カーネルを 128 MiB まで扱う。64 MiB の既定値では hardening 済み kernel の展開に不足する。FIT は kernel 展開範囲と重ならない `bv_fitaddr` に配置する。 |
+| `CONFIG_SYS_BOOTM_LEN` | `0x8000000` | 展開後カーネルを 128 MiB まで扱う。64 MiB の既定値では hardening 済み kernel の展開に不足する。実際の配置は低位 cached DDR の 96 MiB 枠で検査し、FIT は kernel 展開範囲と重ならない `bv_fitaddr` に配置する。 |
 | `CONFIG_ENV_IS_IN_FAT` | `n` | FAT ファイルに環境を書かない。 |
 | `CONFIG_ENV_IS_IN_MMC` | `y` | 環境を eMMC の固定オフセットへ保存する。 |
 | `CONFIG_ENV_MMC_DEVICE_INDEX` | `0` | eMMC の番号を指定する。 |
@@ -82,6 +84,8 @@ RT 製品の `u-boot-mchp_%.bbappend` は `EXTRA_OEMAKE:append:beaglev-fire` で
 
 | 変数 | 値と用途 |
 |---|---|
+| `UBOOT_ENTRYPOINT:beaglev-fire` | `0x8c000000`。低位 cached DDR 内の kernel エントリ。 |
+| `UBOOT_LOADADDRESS:beaglev-fire` | `0x8c000000`。低位 cached DDR 内の kernel 展開先。 |
 | `INITRAMFS_IMAGE:beaglev-fire` | `beaglev-verity-initramfs`。root の検証と切り替えを担当する。 |
 | `FIT_SUPPORTED_INITRAMFS_FSTYPES:beaglev-fire` | `cpio.lz4`。FIT に入れる initramfs の形式。 |
 | `FIT_HASH_ALG:beaglev-fire` | `crc32`。転送・保存時の破損検出用で、署名ではない。 |

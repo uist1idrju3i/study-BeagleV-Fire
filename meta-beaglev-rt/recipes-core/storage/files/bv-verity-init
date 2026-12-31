@@ -34,7 +34,7 @@ export PATH=/sbin:/bin:/usr/sbin:/usr/bin
 mount -t proc -o nodev,nosuid,noexec proc /proc || fail "cannot mount proc"
 mount -t sysfs -o nodev,nosuid,noexec sysfs /sys || fail "cannot mount sysfs"
 mount -t devtmpfs -o nosuid,noexec devtmpfs /dev || fail "cannot mount devtmpfs"
-mount -o rprivate none / || fail "cannot make initramfs mounts private"
+mount --make-rprivate / || fail "cannot make initramfs mounts private"
 
 valid_partuuid() {
     hex='[0123456789abcdefABCDEF]'
