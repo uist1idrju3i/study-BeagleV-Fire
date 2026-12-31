@@ -209,6 +209,11 @@ def check():
         need("Public Key Algorithm: ML-DSA-87" in (RAUC / recipe).read_text(),
              f"{recipe}: missing RAUC certificate algorithm check")
 
+    key_readme = (LAYER.parent / "key/README.md").read_text()
+    need(not any(line.strip() == "extendedKeyUsage=codeSigning" for line in key_readme.splitlines())
+         and "unsuitable certificate purpose" in key_readme,
+         "RAUC signer certificate instructions must avoid a code-signing-only EKU")
+
     fwenv = (RAUC / "files/fw_env.config").read_text().splitlines()
     ub = LAYER / "recipes-bsp/u-boot/files/bv-ab-env.cfg"
     config = dict(line.split("=", 1) for line in ub.read_text().splitlines() if line.startswith("CONFIG_"))

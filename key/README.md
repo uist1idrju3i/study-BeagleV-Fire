@@ -14,6 +14,8 @@
 
 RAUC の CA と署名鍵は ML-DSA-87 を使用します。バンドルの CMS ダイジェストは SHA-512 です。鍵の生成には ML-DSA 対応の OpenSSL（3.5 以降）が必要です。SSH 鍵は ECDSA P-521 のままです。
 
+署名証明書には `extendedKeyUsage=codeSigning` だけを指定しないでください。RAUC は OpenSSL の CMS 検証を使い、EKU が code signing だけの証明書を `unsuitable certificate purpose` で拒否します。次の手順では EKU を付けず、`keyUsage=digitalSignature` だけにします。
+
 次のコマンドはリポジトリのルートで一度だけ実行し、秘密鍵にはパスフレーズを設定します。公開鍵と証明書もコミット対象外です。全イメージが同じ SSH 公開鍵を読み込みます。RAUC の CA と署名鍵は[ビルド手順](../docs/storage-rauc.md#ビルドと署名)に従って全構成のビルドに渡してください。
 
 ```sh
@@ -29,7 +31,6 @@ openssl req -new -key key/dev-rauc.key.pem -subj '/CN=BeagleV-Fire Study RAUC Si
     -extfile /dev/fd/3 -out key/dev-rauc.cert.pem 3<<'EOF'
 basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature
-extendedKeyUsage=codeSigning
 EOF
 ```
 
