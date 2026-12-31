@@ -1,5 +1,8 @@
 
-profile @VARIANT@ {
+# ProtectSystem places the comparison services in private mount namespaces.
+# AppArmor cannot resolve the inherited systemd notify socket unless
+# disconnected paths are attached back to the profile root.
+profile @VARIANT@ flags=(attach_disconnected) {
   #include <abstractions/base>
 
   @BINDIR@/@VARIANT@ rix,
