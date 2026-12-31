@@ -7,7 +7,7 @@ SRC_URI = "file://wasm-micro-runtime \
     file://CMakeLists.txt file://beaglev-rt-led.c file://rt-led-wamr.c file://rt-led-wamr.h"
 S = "${UNPACKDIR}"
 
-do_fetch[file-checksums] += "${THISDIR}/../../../vendor/wasm-micro-runtime:True"
+do_fetch[file-checksums] += "${THISDIR}/../../../vendor/wasm-micro-runtime:True ${THISDIR}/../../../.git/index:True"
 
 python do_fetch:prepend() {
     import os
