@@ -52,6 +52,11 @@ def check_led_comparisons():
     contains(LED / "rt-led-rust.rs",
              'const LINE: (u32, &std::ffi::CStr) = (3, c"P8_PIN6_USER_LED_3");',
              'const LINE: (u32, &std::ffi::CStr) = (4, c"P8_PIN7_USER_LED_4");')
+
+    wamr_worker = (recipes / "files/beaglev-rt-led.c").read_text().split('static void *run_wamr_leds', 1)[1]
+    wamr_worker = wamr_worker.split('#endif', 1)[0]
+    require("pthread_cleanup_push" not in wamr_worker and 'bv_wamr_leave(NULL);' in wamr_worker,
+            "WAMR worker: avoid pthread cleanup frames unsupported by control-flow hardening")
     contains(LAYER / "recipes-core/apparmor/beaglev-rt-apparmor.bb",
              'comparisons="' + " ".join(names) + '"')
 
