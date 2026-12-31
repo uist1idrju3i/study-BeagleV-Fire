@@ -18,7 +18,10 @@ profile bv-boot-health {
   /sys/block/mmcblk[0-9]*/device/{type,life_time} r,
 }
 
-profile beaglev-rt-led {
+# ProtectSystem places the RT LED services in private mount namespaces.
+# AppArmor cannot resolve the inherited systemd notify socket unless
+# disconnected paths are attached back to the profile root.
+profile beaglev-rt-led flags=(attach_disconnected) {
   #include <abstractions/base>
 
   @BINDIR@/beaglev-rt-led rix,
@@ -32,12 +35,13 @@ profile beaglev-rt-led {
   /run/systemd/notify w,
 }
 
-profile sshd flags=(complain) {
+profile sshd flags=(complain,attach_disconnected) {
   #include <abstractions/base>
   @SBINDIR@/sshd rix,
   /etc/ssh/sshd_config{,.d/**} r,
   /etc/ssh/sshd_config_readonly r,
   /data/ssh/ssh_host_ecdsa_key{,.pub} r,
+  /run/systemd/notify w,
 }
 
 profile rauc flags=(complain) {

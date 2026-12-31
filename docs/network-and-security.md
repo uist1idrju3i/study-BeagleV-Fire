@@ -79,14 +79,14 @@
 
 ## AppArmor
 
-`bv-application-policy.service` が `bv-applications.apparmor` を読み込み、`beaglev-rt-apparmor.bb` が対象サービスの `30-bv-apparmor.conf` を生成します。通信診断の `bv-network-drops.apparmor` は別のローダーで読み込みます。complain は許可リストから外れたアクセスを調べる段階で、enforce と同じ制限を保証しません。
+`bv-application-policy.service` が `bv-applications.apparmor` を読み込み、`beaglev-rt-apparmor.bb` が対象サービスの `30-bv-apparmor.conf` を生成します。通信診断の `bv-network-drops.apparmor` は別のローダーで読み込みます。上流 AppArmor パッケージのデスクトップやサーバー向け例示プロファイルはインストール時に外し、製品で使う小さなプロファイルだけを読み込みます。`abi`、`abstractions`、`tunables` などプロファイルの解析に必要な共通部分は残します。sshd は `ReadOnlyPaths` によるサービス専用 mount namespace を使うため、プロファイルに `attach_disconnected` を付けて systemd 通知ソケットの経路を解決できるようにします。complain は許可リストから外れたアクセスを調べる段階で、enforce と同じ制限を保証しません。
 
 | プロファイル | モード | 主なアクセス |
 |---|---|---|
 | `bv-boot-health` | enforce | 起動引数、pstore、EDAC、eMMC の寿命情報を読む。 |
 | `beaglev-rt-led` | enforce | GPIO と結果ファイル、systemd 通知。スケジューリングとメモリ固定の capability。 |
 | `bv-network-drops` | enforce | 監視スクリプト、通信統計、サービス固有の状態ファイル。 |
-| `sshd` | complain | SSH の設定と `/data/ssh` のホスト鍵。 |
+| `sshd` | complain | SSH の設定、`/data/ssh` のホスト鍵、systemd 通知。 |
 | `rauc` | complain | `/etc/rauc` の設定と `/data/rauc` の状態。 |
 | `unbound` | complain | `/etc/unbound` の設定。 |
 | `chronyd` | complain | chrony の設定と `/data/chrony` の状態。 |
