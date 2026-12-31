@@ -8,6 +8,8 @@ DEPENDS += "openssl-native"
 
 RAUC_BUNDLE_COMPATIBLE = "${BV_RAUC_COMPATIBLE}"
 RAUC_BUNDLE_FORMAT = "verity"
+# The product kernel enables only LZ4 for SquashFS, including the filesystem RAUC mounts for bundles.
+BUNDLE_ARGS += ' --mksquashfs-args="-comp lz4" '
 RAUC_BUNDLE_SLOTS = "rootfs verity boot"
 
 RAUC_SLOT_rootfs = "${BV_RAUC_IMAGE}"

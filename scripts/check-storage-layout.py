@@ -125,6 +125,8 @@ def check():
             need(f"{limit} = {slots[f'bv-{part}-{letter}'] // MIB} * 1024**2" in slot_recipe,
                  f"{artifact} must fit its slot")
             need(f".slot/{artifact}.img" in bundle, f"RAUC must consume the verified {artifact} artifact")
+    need('--mksquashfs-args="-comp lz4"' in bundle,
+         "RAUC bundle SquashFS must use the product kernel's only enabled compressor")
     need('"--fec-roots=24"' in slot_recipe
          and '--fec-device="$rootdev" --fec-offset="$fec_offset" --fec-roots=24' in init,
          "image generation and initramfs must use matching FEC settings")
