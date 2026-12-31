@@ -39,7 +39,7 @@ RT 製品はこの SDK レシピを継承しません。独自のパッケージ
 |---|---|
 | `require conf/distro/include/lto.inc` | Yocto の LTO の設定を読み込む。対応する対象ではコンパイルとリンクをまたいで最適化する。 |
 | `DISTRO_FEATURES:append` | `ipv6` は IPv6、`systemd-resolved` はリゾルバー連携、`rauc` は更新、`lto` はリンク時最適化、`apparmor` はプロファイル制限を選ぶ。 |
-| `DISTRO_FEATURES:remove` | `ptest` を外す。Yocto 既定では選ばれるパッケージテストのビルドとパッケージ化を製品では行わない。 |
+| `DISTRO_FEATURES:remove` | `ptest` を外し、Yocto 既定では選ばれるパッケージテストのビルドとパッケージ化を製品では行わない。`gobject-introspection-data` も外し、GLib の introspection を外す製品選択と各レシピの GIR 生成条件を一致させる。 |
 | `SKIP_META_SECURITY_SANITY_CHECK` | `1`。製品の機能選択を使い、meta-security の distro の事前確認を省く。 |
 | `LTO:pn-apparmor` | 空にして AppArmor を LTO の対象外にする。 |
 | `LTO:pn-e2fsprogs` | 空にして e2fsprogs を LTO の対象外にする。 |
