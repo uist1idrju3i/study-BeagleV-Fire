@@ -225,7 +225,7 @@ RT LED の比較パッケージは dev、release、sgl に共通です。標準 
 
 WAMR のソースは upstream が GitHub Release へアップロードした asset ではなく、`vendor/wasm-micro-runtime` の git submodule です。WAMR 2.4.6 の Release asset は x86-64 向けバイナリと WASI extension だけで、RISC-V target へ組み込む source artifact は upstream が公開していません。一方、GitHub が自動生成する `codeload` tar は再生成され得るため、Yocto の `src-uri-bad` 監査では安定した入力として扱えません。そのため、upstream release tag `WAMR-2.4.6` の commit `0fa421193212b3fb45c7f59ec53662cc2851fcc7` を submodule gitlink で固定し、レシピ内の `files/wasm-micro-runtime` symlink 経由で BitBake の unpack へ渡します。`do_fetch[file-checksums]` は vendored source の内容変更をタスクハッシュへ反映します。
 
-このリポジトリを新しく取得したときは、ビルド前に `git submodule update --init --depth 1 vendor/wasm-micro-runtime` を実行してください。CI の checkout では `submodules: true` を使います。Dependabot は `gitsubmodule` ecosystem で `vendor/wasm-micro-runtime` を週次監視し、`.gitmodules` の `branch = release/2.4.x` に従って upstream の 2.4 保守 branch を追います。Dependabot は release tag だけを選べず branch head を提案するため、更新 PR では upstream release notes と差分を確認し、未リリースの保守 commit を採用するかを個別に判断します。
+このリポジトリを新しく取得したときは、ビルド前に `git submodule update --init --depth 1 vendor/wasm-micro-runtime` を実行してください。再帰 clone では `git clone --recurse-submodules --shallow-submodules` を使います。`--recurse-submodules` だけでは pin commit を追加取得するときに浅い指定が効かず、upstream の履歴を広く取得する場合があります。CI の checkout では `submodules: true` を使います。Dependabot は `gitsubmodule` ecosystem で `vendor/wasm-micro-runtime` を週次監視し、`.gitmodules` の `branch = release/2.4.x` に従って upstream の 2.4 保守 branch を追います。Dependabot は release tag だけを選べず branch head を提案するため、更新 PR では upstream release notes と差分を確認し、未リリースの保守 commit を採用するかを個別に判断します。
 
 | 比較サービスの入力 | 役割 |
 |---|---|
