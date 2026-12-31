@@ -212,6 +212,7 @@ def check():
     fwenv = (RAUC / "files/fw_env.config").read_text().splitlines()
     ub = LAYER / "recipes-bsp/u-boot/files/bv-ab-env.cfg"
     config = dict(line.split("=", 1) for line in ub.read_text().splitlines() if line.startswith("CONFIG_"))
+    need(config.get("CONFIG_SYS_BOOTM_LEN") == "0x8000000", "U-Boot must allow the hardened kernel image size")
     for line, setting in zip(fwenv, ("CONFIG_ENV_OFFSET", "CONFIG_ENV_OFFSET_REDUND"), strict=True):
         dev, offset, size = line.split()
         need(dev == "/dev/disk/by-partlabel/bv-env" and

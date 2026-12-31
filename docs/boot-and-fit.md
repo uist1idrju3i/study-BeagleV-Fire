@@ -62,6 +62,7 @@ RT 製品の `u-boot-mchp_%.bbappend` は `EXTRA_OEMAKE:append:beaglev-fire` で
 | 設定 | 要求値 | 製品で指定する理由 |
 |---|---|---|
 | `CONFIG_LZ4` | `y` | LZ4 圧縮の FIT を扱う。 |
+| `CONFIG_SYS_BOOTM_LEN` | `0x8000000` | 展開後カーネルを 128 MiB まで扱う。64 MiB の既定値では hardening 済み kernel の展開に不足する。 |
 | `CONFIG_ENV_IS_IN_FAT` | `n` | FAT ファイルに環境を書かない。 |
 | `CONFIG_ENV_IS_IN_MMC` | `y` | 環境を eMMC の固定オフセットへ保存する。 |
 | `CONFIG_ENV_MMC_DEVICE_INDEX` | `0` | eMMC の番号を指定する。 |
