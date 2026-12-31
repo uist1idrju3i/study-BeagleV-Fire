@@ -1,0 +1,5 @@
+[submodule "vendor/wasm-micro-runtime"]
+	path = vendor/wasm-micro-runtime
+	url = https://github.com/wasm-micro-runtime/wasm-micro-runtime.git
+	branch = release/2.4.x
+	shallow = true
