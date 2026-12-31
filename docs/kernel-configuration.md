@@ -70,6 +70,14 @@
 | `CONFIG_DEFAULT_MMAP_MIN_ADDR` | `65536` | 既定で 64 KiB 未満のユーザー空間マッピングを制限する。 |
 | `CONFIG_RANDOMIZE_KSTACK_OFFSET` | `y` | システムコールが開始するときのカーネルスタックオフセットをランダム化できるようにする。 |
 | `CONFIG_RANDOMIZE_KSTACK_OFFSET_DEFAULT` | `y` | 対応するカーネルでスタックオフセットのランダム化を既定にする。 |
+| `CONFIG_VMAP_STACK` | `y` | カーネルスタックを仮想マッピングに置き、guard page でスタックオーバーフローを早期に検出する。RISC-V 64 ビットは対応している。 |
+| `CONFIG_KFENCE` | `y` | 低負荷の標本化で heap の範囲外アクセス、use-after-free、不正な free を検出する。KASAN の代替ではなく製品での検出用。 |
+| `CONFIG_KFENCE_SAMPLE_INTERVAL` | `100` | KFENCE の標本間隔を既定の 100 ms にする。起動引数 `kfence.sample_interval` で変更できる。 |
+| `CONFIG_KFENCE_NUM_OBJECTS` | `255` | 既定の 255 個を使う。guard page を含む pool は約 2 MiB で、検出密度と常駐メモリの均衡にする。 |
+| `CONFIG_KFENCE_DEFERRABLE` | `n` | アイドル時の起床抑制より標本間隔の予測可能性を優先する。 |
+| `CONFIG_KFENCE_STATIC_KEYS` | `n` | 標本ごとの static key 切り替えで全 CPU への IPI が発生するのを避け、RT 遅延への影響を抑える。 |
+| `CONFIG_INIT_ON_ALLOC_DEFAULT_ON` | `y` | page allocator と slab allocator のメモリを確保時にゼロ化し、未初期化 heap の内容露出を減らす。 |
+| `CONFIG_INIT_ON_FREE_DEFAULT_ON` | `y` | 解放時にもゼロ化し、解放済みデータがメモリに残る期間を短くする。キャッシュへの負荷は確保時のゼロ化より大きい。 |
 | `CONFIG_CGROUPS` | `y` | CPU、メモリ、I/O などをサービス単位で管理する。 |
 | `CONFIG_BLK_CGROUP` | `y` | グループ単位でブロック I/O を管理する。 |
 | `CONFIG_BLK_CGROUP_IOCOST` | `y` | I/O コストに基づく配分を選べるようにする。BFQ の選択とは別。 |

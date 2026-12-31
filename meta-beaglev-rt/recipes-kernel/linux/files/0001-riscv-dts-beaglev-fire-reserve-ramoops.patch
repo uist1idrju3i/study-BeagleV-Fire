@@ -10,15 +10,9 @@ diff --git a/arch/riscv/boot/dts/microchip/mpfs-beaglev-fire.dts b/arch/riscv/bo
 --- a/arch/riscv/boot/dts/microchip/mpfs-beaglev-fire.dts
 +++ b/arch/riscv/boot/dts/microchip/mpfs-beaglev-fire.dts
 @@ -79,6 +79,16 @@
--			no-map;
--		};
--
--		dma_non_cached_low: non-cached-low-buffer {
--			compatible = "shared-dma-pool";
--			size = <0x0 0x4000000>;
-+			no-map;
-+		};
-+
+ 			no-map;
+ 		};
+ 
 +		ramoops@1050000000 {
 +			compatible = "ramoops";
 +			reg = <0x10 0x50000000 0x0 0x200000>;
@@ -29,6 +23,6 @@ diff --git a/arch/riscv/boot/dts/microchip/mpfs-beaglev-fire.dts b/arch/riscv/bo
 +			ecc-size = <127>;
 +		};
 +
-+		dma_non_cached_low: non-cached-low-buffer {
-+			compatible = "shared-dma-pool";
-+			size = <0x0 0x4000000>;
+ 		dma_non_cached_low: non-cached-low-buffer {
+ 			compatible = "shared-dma-pool";
+ 			size = <0x0 0x4000000>;

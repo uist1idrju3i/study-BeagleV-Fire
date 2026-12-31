@@ -5,7 +5,7 @@
 | 検査 | 確認すること |
 |---|---|
 | `workflow-lint`・`shellcheck` | actionlint と ShellCheck で設定、スクリプト、レシピが配布するシェルを検査する。 |
-| `product`・`check-product-build.sh` | BitBake で dev と release の依存関係と実効設定を調べる。実機に書き込むイメージは作成しない。 |
+| `product`・`check-product-build.sh` | BitBake で dev と release の依存関係と実効設定を調べ、ptest の task と `ptest-runner` が依存グラフにないことを確かめる。実機に書き込むイメージは作成しない。 |
 | `kas-locks` | SDK、dev、release、SGL の lock を再生成し、登録された lock と比較する。 |
 | `docs-lint` | 個人環境のパス、余分な空白、競合マーカーを検出する。 |
 
@@ -14,7 +14,7 @@
 | スクリプト | 主な対象 |
 |---|---|
 | `check-rt-config.py` | カーネル、CPU と IRQ 隔離、SSH とファイアウォール、kas の前提。 |
-| `check-build-hardening.py` | 製品のビルド保護と、指定した場合は解決済み Kconfig。 |
+| `check-build-hardening.py` | 製品のコンパイラとリンカー保護、ptest の除外、U-Boot 設定断片と、指定した場合は解決済み Kconfig。 |
 | `check-fitimage-version.py` | sstate 復元後も FIT がカーネル ABI 版を参照できる設定。 |
 | `check-image-packages.py` | イメージへのパッケージ指定の照合。実際のインストール結果とは別。 |
 | `check-package-policy.py` | イメージで指定するパッケージの許可・禁止条件。 |
@@ -54,6 +54,7 @@ QEMU の汎用 `virt` モデルと BeagleV-Fire の実機では、確かめら�
 各文書がファイル名だけで参照する設定の出典です。同名の設定を区別するため、リポジトリ直下からのパスを示します。
 
 - `meta-beaglev-rt/recipes-bsp/hss-payload-generator-native/hss-payload-generator-native.bbappend`
+- `meta-beaglev-rt/recipes-bsp/u-boot/files/bv-hardening.cfg`
 - `meta-beaglev-rt/recipes-bsp/u-boot/u-boot-mchp_%.bbappend`
 - `meta-beaglev-rt/recipes-core/apparmor/beaglev-rt-apparmor.bb`
 - `meta-beaglev-rt/recipes-core/apparmor/files/bv-applications.apparmor`

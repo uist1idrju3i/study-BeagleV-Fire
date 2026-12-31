@@ -21,7 +21,7 @@ def check():
     variant = (KAS / "beaglev-fire-rt-sgl.yml").read_text().splitlines()
     require_lines(variant, "    - kas/product/beaglev-fire-rt.yml", "    - kas/product/sgl.yml",
                   "distro: sgl", f"target: {TARGET}", '    TMPDIR = "${TOPDIR}/tmp-rt-sgl"',
-                  '    DISTRO_FEATURES:remove = "ptest zeroconf"', '    SGL_DEFAULT_EXTRA_RRECOMMENDS = ""',
+                  '    DISTRO_FEATURES:remove = "zeroconf"', '    SGL_DEFAULT_EXTRA_RRECOMMENDS = ""',
                   '    BV_RAUC_COMPATIBLE = "beaglev-fire-rt-sgl"',
                   f'    BV_RAUC_IMAGE = "{TARGET}"')
     base = (KAS / "product/beaglev-fire-rt.yml").read_text().splitlines()
