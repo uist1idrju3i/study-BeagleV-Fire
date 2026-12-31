@@ -62,6 +62,8 @@ def check_led_comparisons():
             "WAMR: generated codeload archives are not stable build inputs")
     require("-DWAMR_ROOT_DIR=${S}/wasm-micro-runtime" in comparison,
             "WAMR: CMake must use the unpacked vendored source")
+    require("python do_fetch:prepend()" in comparison and "ls-files" in comparison and "rev-parse" in comparison,
+            "WAMR: fetch must compare the submodule checkout with the pinned gitlink")
     link = LED / "wasm-micro-runtime"
     require(link.is_symlink() and str(link.readlink()) == "../../../../vendor/wasm-micro-runtime",
             "WAMR: recipe symlink must select vendor/wasm-micro-runtime")

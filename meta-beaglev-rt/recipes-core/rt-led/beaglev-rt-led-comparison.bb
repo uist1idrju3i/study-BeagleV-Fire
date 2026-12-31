@@ -9,6 +9,36 @@ S = "${UNPACKDIR}"
 
 do_fetch[file-checksums] += "${THISDIR}/../../../vendor/wasm-micro-runtime:True"
 
+python do_fetch:prepend() {
+    import os
+    import subprocess
+
+    repo_root = os.path.normpath(os.path.join(d.getVar("THISDIR"), "..", "..", ".."))
+    submodule_dir = os.path.join(repo_root, "vendor", "wasm-micro-runtime")
+
+    try:
+        listing = subprocess.check_output(
+            ["git", "-c", f"safe.directory={repo_root}", "ls-files", "-s", "--", "vendor/wasm-micro-runtime"],
+            cwd=repo_root, stderr=subprocess.DEVNULL, text=True)
+    except (OSError, subprocess.CalledProcessError):
+        listing = ""
+    fields = listing.splitlines()[0].split() if listing.splitlines() else []
+    expected = fields[1] if len(fields) >= 3 and fields[0] == "160000" else ""
+
+    try:
+        actual = subprocess.check_output(
+            ["git", "-c", f"safe.directory={submodule_dir}", "rev-parse", "HEAD"], cwd=submodule_dir,
+            stderr=subprocess.DEVNULL, text=True).strip()
+    except (OSError, subprocess.CalledProcessError):
+        actual = ""
+
+    if not expected:
+        bb.fatal("WAMR gitlink is missing; initialize vendor/wasm-micro-runtime as a submodule")
+    if actual != expected:
+        shown = actual or "missing"
+        bb.fatal(f"WAMR submodule is checked out at {shown}, but the superproject pins {expected}; run: git submodule update --init --depth 1 vendor/wasm-micro-runtime")
+}
+
 inherit cmake pkgconfig
 require rt-led-comparison-units.inc
 
