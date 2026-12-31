@@ -2,7 +2,7 @@
 
 RT イメージの格納先は BeagleV-Fire の 16 GB eMMC です。HSS が eMMC 上の U-Boot ペイロードを読み込み、U-Boot が冗長環境の起動順と残り回数を参照して A または B の FIT を起動します。各スロットの FIT に対応する dm-verity ルートハッシュがあり、initramfs は検証済みの SquashFS だけをマウントします。
 
-FIT のカーネルと `cpio.lz4` 形式の initramfs は LZ4 のレベル 12 で圧縮します。ルートファイルシステムの SquashFS も LZ4 で圧縮します。
+FIT のカーネルと `cpio.lz4` 形式の initramfs は LZ4 のレベル 12 で圧縮します。ルートファイルシステムの SquashFS と RAUC バンドルを包む SquashFS も LZ4 で圧縮します。
 
 A/B で共有する `/data` は Btrfs です。新規イメージでは xxhash をチェックサムに使います。RAUC の状態は `/data/rauc` に保存します。起動初期のジャーナルの保存先は RAM です。`/data` のマウント後に `/data/journal` へ移します。ジャーナルの容量設定は RAM が 32 MiB、永続側が 128 MiB です。永続側は圧縮し、同期間隔を 5 分に設定します。圧縮スワップは総 RAM の半分を使う zram です。最後のパーティションとバックアップ GPT の間は 512 MiB 以上を未割当てのまま残します。
 
@@ -133,6 +133,7 @@ A と B の初期内容は同じスロット成果物です。RAUC が更新す�
 | `BV_SQUASHFS_SORT_FILE`・`BV_SQUASHFS_SORT_INPUT` | 既成の sort ファイルを先に選び、なければ優先順を使う。 |
 | `BV_SQUASHFS_SORT_SCRIPT` | `bv-squashfs-sort.py` が root 内に存在するファイルの sort データを生成する。 |
 | `EXTRA_IMAGECMD:squashfs-lz4` | `-Xhc` で高圧縮を指定し、入力がある場合は `-sort` を加える。 |
+| `BUNDLE_ARGS` | RAUC バンドルを包む SquashFS に `-comp lz4` を指定し、製品カーネルがマウントできる形式にする。 |
 | `do_image_squashfs_lz4[file-checksums]`・`do_image_squashfs_lz4[prefuncs]` | sort 入力とスクリプトを追跡し、圧縮前に sort ファイルを用意する。 |
 | `do_image_wic[depends]` | 起動スクリプト、U-Boot、ホスト用 util-linux を先に用意する。 |
 | `do_bv_slot[depends]` | FIT、ホスト用 cryptsetup と dtc を先に用意する。 |
