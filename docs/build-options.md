@@ -195,6 +195,7 @@ U-Boot は `bv-hardening.cfg` で `CONFIG_STACKPROTECTOR=y` を追加します�
 |---|---|
 | `PACKAGE_INSTALL` | `beaglev-verity-init`、`base-files`、`base-passwd` に限定する。 |
 | `IMAGE_FEATURES`・`IMAGE_LINGUAS` | 空。追加機能とロケールを指定しない。 |
+| `NO_RECOMMENDATIONS` | `1`。cryptsetup の推奨パッケージ経由で udev、LVM、Python などの実行不要なパッケージを最小 initramfs へ入れない。 |
 | `IMAGE_FSTYPES`・`IMAGE_NAME_SUFFIX` | `cpio.lz4` と空の接尾辞。FIT の入力にする。 |
 | `IMAGE_ROOTFS_SIZE` | `8192`。イメージ生成時の基本容量を KiB で指定する。 |
 | `IMAGE_ROOTFS_EXTRA_SPACE`・`IMAGE_OVERHEAD_FACTOR` | `0` と `1.0`。追加容量や倍率を上乗せしない。 |
