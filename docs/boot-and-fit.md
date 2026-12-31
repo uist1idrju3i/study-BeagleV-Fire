@@ -15,7 +15,7 @@ RT 製品の `u-boot-mchp_%.bbappend` は `EXTRA_OEMAKE:append:beaglev-fire` で
 | 項目 | 値と用途 |
 |---|---|
 | `bv_baseargs` | 元の `bootargs` を保持し、試行のたびに戻す。 |
-| `bv_fitaddr` | `0x84000000`。FIT を受け取るメモリアドレス。 |
+| `bv_fitaddr` | `0x90000000`。FIT を受け取るメモリアドレス。`0x80200000` へ展開する hardening 済み kernel と重ならない位置にする。 |
 | `bv_part` | eMMC 0 上の起動区画番号。A は `4`、B は `7`。 |
 | `bv_rootpart`・`bv_hashpart` | 起動区画番号にそれぞれ `1`、`2` を加える。 |
 | `bv_root`・`bv_hash` | root とハッシュ区画の GPT PARTUUID。 |
@@ -62,7 +62,7 @@ RT 製品の `u-boot-mchp_%.bbappend` は `EXTRA_OEMAKE:append:beaglev-fire` で
 | 設定 | 要求値 | 製品で指定する理由 |
 |---|---|---|
 | `CONFIG_LZ4` | `y` | LZ4 圧縮の FIT を扱う。 |
-| `CONFIG_SYS_BOOTM_LEN` | `0x8000000` | 展開後カーネルを 128 MiB まで扱う。64 MiB の既定値では hardening 済み kernel の展開に不足する。 |
+| `CONFIG_SYS_BOOTM_LEN` | `0x8000000` | 展開後カーネルを 128 MiB まで扱う。64 MiB の既定値では hardening 済み kernel の展開に不足する。FIT は kernel 展開範囲と重ならない `bv_fitaddr` に配置する。 |
 | `CONFIG_ENV_IS_IN_FAT` | `n` | FAT ファイルに環境を書かない。 |
 | `CONFIG_ENV_IS_IN_MMC` | `y` | 環境を eMMC の固定オフセットへ保存する。 |
 | `CONFIG_ENV_MMC_DEVICE_INDEX` | `0` | eMMC の番号を指定する。 |

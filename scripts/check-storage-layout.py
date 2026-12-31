@@ -94,6 +94,7 @@ def check():
         cursor += size * MIB
     need(tuple(partitions) == LAYOUT, "Wic geometry differs from the provisioner")
     boot = (STORAGE / "files/bv-ab-boot.cmd").read_text()
+    need("setenv bv_fitaddr 0x90000000" in boot, "FIT staging must stay clear of kernel decompression")
     slot_args = next((line for line in boot.splitlines()
                       if "setenv bootargs" in line and "rauc.slot=" in line), "")
     need({"ro", "panic=60", "quiet", "earlycon", "printk.time=1", "swiotlb=16384",
