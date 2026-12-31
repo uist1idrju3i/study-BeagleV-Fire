@@ -1,0 +1,26 @@
+From: BeagleV-Fire RT <devnull@example.com>
+Subject: [PATCH] riscv: dts: beaglev-fire: expose high cached DDR to U-Boot
+
+U-Boot must know that the high cached DDR bank is usable memory before
+bootm can decompress the kernel there. Linux already describes this bank
+in its device tree. Keep U-Boot itself in the low DDR alias while making
+the high bank available as a boot image destination.
+
+Upstream-Status: Inappropriate [product-specific boot memory layout]
+
+diff --git a/dts/upstream/src/riscv/microchip/mpfs-beaglev-fire.dts b/dts/upstream/src/riscv/microchip/mpfs-beaglev-fire.dts
+--- a/dts/upstream/src/riscv/microchip/mpfs-beaglev-fire.dts
++++ b/dts/upstream/src/riscv/microchip/mpfs-beaglev-fire.dts
+@@ -39,6 +39,12 @@
+ 		status = "okay";
+ 	};
+ 
++	ddrc_cache_hi: memory@1022000000 {
++		device_type = "memory";
++		reg = <0x10 0x22000000 0x0 0x5e000000>;
++		status = "okay";
++	};
++
+ 	reserved-memory {
+ 		#address-cells = <2>;
+ 		#size-cells = <2>;

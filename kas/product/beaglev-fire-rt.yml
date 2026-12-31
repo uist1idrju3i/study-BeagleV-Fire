@@ -23,6 +23,9 @@ repos:
 local_conf_header:
   beaglev-rt: |
     require conf/distro/include/lto.inc
+    FIT_ADDRESS_CELLS:beaglev-fire = "2"
+    UBOOT_ENTRYPOINT:beaglev-fire = "0x10 0x22000000"
+    UBOOT_LOADADDRESS:beaglev-fire = "0x10 0x22000000"
     DISTRO_FEATURES:append = " ipv6 systemd-resolved rauc lto apparmor"
     DISTRO_FEATURES:remove = "ptest gobject-introspection-data"
     SKIP_META_SECURITY_SANITY_CHECK = "1"
