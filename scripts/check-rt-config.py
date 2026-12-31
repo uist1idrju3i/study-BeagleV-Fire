@@ -363,6 +363,9 @@ def check_kas():
              'BV_SHARED_SSH_PUBLIC_KEY := "${THISDIR}/../../../key/dev_ssh_ecdsa_p521.pub"',
              'ROOTFS_POSTPROCESS_COMMAND:append = " bv_install_shared_ssh_key;"',
              'do_rootfs[file-checksums] += "${BV_SHARED_SSH_PUBLIC_KEY}:True"')
+    initramfs = LAYER / "recipes-core/images/beaglev-verity-initramfs.bb"
+    contains(initramfs, 'PACKAGE_INSTALL = "beaglev-verity-init base-files base-passwd"',
+             'NO_RECOMMENDATIONS = "1"')
     dev_image = LAYER / "recipes-core/images/beaglev-rt-image-dev.bb"
     contains(dev_image, "require beaglev-rt-image.bb")
     dev_text = dev_image.read_text()
