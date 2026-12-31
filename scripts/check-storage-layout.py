@@ -94,6 +94,7 @@ def check():
         cursor += size * MIB
     need(tuple(partitions) == LAYOUT, "Wic geometry differs from the provisioner")
     boot = (STORAGE / "files/bv-ab-boot.cmd").read_text()
+    need("setenv bv_fitaddr 0x90000000" in boot, "FIT staging must stay clear of kernel decompression")
     slot_args = next((line for line in boot.splitlines()
                       if "setenv bootargs" in line and "rauc.slot=" in line), "")
     need({"ro", "panic=60", "quiet", "earlycon", "printk.time=1", "swiotlb=16384",
@@ -212,6 +213,7 @@ def check():
     fwenv = (RAUC / "files/fw_env.config").read_text().splitlines()
     ub = LAYER / "recipes-bsp/u-boot/files/bv-ab-env.cfg"
     config = dict(line.split("=", 1) for line in ub.read_text().splitlines() if line.startswith("CONFIG_"))
+    need(config.get("CONFIG_SYS_BOOTM_LEN") == "0x8000000", "U-Boot must allow the hardened kernel image size")
     for line, setting in zip(fwenv, ("CONFIG_ENV_OFFSET", "CONFIG_ENV_OFFSET_REDUND"), strict=True):
         dev, offset, size = line.split()
         need(dev == "/dev/disk/by-partlabel/bv-env" and
