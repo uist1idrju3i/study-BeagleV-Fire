@@ -101,3 +101,4 @@
 | `openssh_%.bbappend` | ECDSA ホスト鍵を 521 ビットで作る設定に変更する。上流の SFTP 宣言を外し、製品の `internal-sftp` を使う。sshd の起動失敗を無視する既存の接頭辞も外す。 |
 | `unbound_%.bbappend` | リゾルバー設定を置き換え、起動用の drop-in を配置する。 |
 | `chrony_%.bbappend` | `PACKAGECONFIG:append` で NTS を選び、名前解決サービスとの起動順を指定する。 |
+| `avahi_%.bbappend` | `inet_pton()` へ generic union member を渡さず、fortified libc の object-size 検査と両立する 上流ソースへの修正パッチを適用する。 |

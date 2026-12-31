@@ -217,6 +217,7 @@ SDK と製品に共通の FIT レシピ修正では `KERNEL_PACKAGE_NAME` が未
 | `mmc-utils_git.bbappend`・`0001-Drop-the-fixed-fortify-level.patch` | ソース側が固定した fortify レベルを外し、製品側のビルド指定を使う。 |
 | `kexec-tools_%.bbappend` | `SYSTEMD_AUTO_ENABLE:kdump:beaglev-fire` を無効にし、`RDEPENDS:kdump:append:beaglev-fire` で `kexec` と `makedumpfile` を指定する。 |
 | `systemd_%.bbappend` | `RDEPENDS:${PN}:append:class-target:beaglev-fire` に `libseccomp libacl libzstd audit` を加え、`PACKAGECONFIG:append:class-target:beaglev-fire` に `coredump` を加える。 |
+| `avahi_%.bbappend`・`0001-avoid-type-punned-inet-pton-destination.patch` | fortified libc と strict flexible-array 解析で誤検出される `inet_pton()` 宛先を、IPv4/IPv6 の実体メンバーへ修正する。 |
 | `irqbalance_1.9.5.bb` | `EXTRA_OECONF` の `--disable-staticbuild`、`--disable-numa`、`--disable-thermal`、`--without-irqbalance-ui`、`--without-libcap-ng` でそれらの機能を省く。`--with-systemd` と `--with-pkgconfdir=${sysconfdir}/default` は systemd 対応と設定の探索先を指定する。 |
 | `hss-payload-generator-native.bbappend` | HSS payload のホスト側ジェネレーターに OpenSSL を追加し、clean タスクの動作を調整する。 |
 | `meta-beaglev-buildfix/recipes-kernel/linux/linux-yocto-fitimage.bbappend` | SDK と共通の FIT の ABI バージョン取得修正。 |
