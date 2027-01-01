@@ -219,6 +219,7 @@
 | `CONFIG_UBSAN` | `y` | カーネルの未定義動作を検査する。 |
 | `CONFIG_UBSAN_BOUNDS` | `y` | 配列の範囲外アクセスを検査する。 |
 | `CONFIG_UBSAN_SHIFT` | `y` | 不正なビットシフトを検査する。 |
+| `CONFIG_UBSAN_ALIGNMENT` | `n` | cacheline 境界を意図した構造体と通常の allocator/list walk の組合せで実害のない誤報が多く、WARN taint が恒久化するため無効にする。 |
 | `CONFIG_UBSAN_TRAP` | `n` | 検出時に即トラップへ置き換えず、診断の報告を残す。 |
 
 ## bv-storage.cfg

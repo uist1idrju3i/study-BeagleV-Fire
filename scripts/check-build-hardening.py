@@ -56,7 +56,7 @@ DIAGNOSTIC_POLICY = {
         "FTRACE", "TRACING", "FTRACE_SYSCALLS", "DYNAMIC_DEBUG", "PRINTK_CALLER"), "y")
     | dict.fromkeys(("FUNCTION_TRACER", "FUNCTION_GRAPH_TRACER", "STACK_TRACER",
                      "HWLAT_TRACER", "OSNOISE_TRACER"), "n"),
-    "bv-ubsan.cfg": dict.fromkeys(("UBSAN", "UBSAN_BOUNDS", "UBSAN_SHIFT"), "y") | {"UBSAN_TRAP": "n"},
+    "bv-ubsan.cfg": dict.fromkeys(("UBSAN", "UBSAN_BOUNDS", "UBSAN_SHIFT"), "y") | {"UBSAN_ALIGNMENT": "n", "UBSAN_TRAP": "n"},
     "bv-kdump.cfg": dict.fromkeys(("KEXEC", "CRASH_DUMP", "PROC_VMCORE", "RELOCATABLE"), "y")
     | {"KEXEC_FILE": "n"},
     "bv-emmc-io.cfg": dict.fromkeys(("BLK_DEV_THROTTLING", "BLK_CGROUP_IOPRIO",
