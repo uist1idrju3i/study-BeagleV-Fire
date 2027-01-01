@@ -288,7 +288,8 @@ def check_network():
              "IOSchedulingClass=best-effort", "IOWeight=1", "MemoryHigh=16M", "MemoryMax=32M",
              "TasksMax=16", "ProtectSystem=strict", "RuntimeDirectory=beaglev-network-drops",
              "PrivateIPC=yes", "RestrictRealtime=yes",
-             "Requires=bv-network-drops-policy.service", "AppArmorProfile=bv-network-drops")
+             "Requires=bv-network-drops-policy.service", "AppArmorProfile=bv-network-drops",
+             "ExecStart=@BINDIR@/busybox.nosuid sh @LIBEXECDIR@/bv-network-drops /sys /proc/net/snmp /proc/net/snmp6 ${RUNTIME_DIRECTORY}/counters")
     contains(NETWORK / "bv-network-drops-policy.service", "Requires=apparmor.service",
              "After=apparmor.service", "RemainAfterExit=yes",
              "ExecStart=@BASE_SBINDIR@/apparmor_parser --replace --skip-cache "

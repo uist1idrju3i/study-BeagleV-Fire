@@ -6,7 +6,7 @@ After=systemd-networkd.service multi-user.target bv-network-drops-policy.service
 [Service]
 Slice=system-bvmaintenance.slice
 Type=oneshot
-ExecStart=@LIBEXECDIR@/bv-network-drops /sys /proc/net/snmp /proc/net/snmp6 ${RUNTIME_DIRECTORY}/counters
+ExecStart=@BINDIR@/busybox.nosuid sh @LIBEXECDIR@/bv-network-drops /sys /proc/net/snmp /proc/net/snmp6 ${RUNTIME_DIRECTORY}/counters
 DynamicUser=yes
 CPUAffinity=0 1
 CPUWeight=1

@@ -184,8 +184,9 @@ def check():
             need("StateDirectory=btrfs" in unit, "scrub needs writable state for status and progress")
     pstore = (STORAGE / "files/10-bv-pstore-data.conf").read_text().splitlines()
     boot_health = (STORAGE / "files/bv-boot-health.service").read_text().splitlines()
-    need({"PrivateIPC=yes", "RestrictRealtime=yes"} <= set(boot_health),
-         "boot health must not share IPC or raise itself to realtime priority")
+    need({"PrivateIPC=yes", "RestrictRealtime=yes",
+           "ExecStart=-@BINDIR@/busybox.nosuid sh @LIBEXECDIR@/bv-boot-health"} <= set(boot_health),
+         "boot health must use the non-interactive BusyBox shell and must not share IPC or raise itself to realtime priority")
     for name, unit in (("pstore", pstore), ("boot health", boot_health)):
         need({"CPUAffinity=0 1", "Nice=19", "IOSchedulingClass=best-effort", "IOSchedulingPriority=7"} <= set(unit)
              and not {"CPUSchedulingPolicy=idle", "IOSchedulingClass=idle", "OOMScoreAdjust=1000",

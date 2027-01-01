@@ -4,7 +4,7 @@ After=systemd-pstore.service
 
 [Service]
 Type=oneshot
-ExecStart=-@LIBEXECDIR@/bv-boot-health
+ExecStart=-@BINDIR@/busybox.nosuid sh @LIBEXECDIR@/bv-boot-health
 CPUAffinity=0 1
 Nice=19
 IOSchedulingClass=best-effort

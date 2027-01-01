@@ -10,7 +10,7 @@ S = "${UNPACKDIR}"
 
 inherit systemd
 
-RDEPENDS:${PN} = "btrfs-tools util-linux-fstrim util-linux-mkswap util-linux-swaponoff"
+RDEPENDS:${PN} = "btrfs-tools util-linux-fstrim util-linux-mkswap util-linux-swaponoff busybox"
 SYSTEMD_SERVICE:${PN} = "data.mount bv-zram.service bv-btrfs-scrub.timer bv-boot-health.service"
 FILES:${PN} += "/data ${systemd_system_unitdir} ${nonarch_base_libdir}/udev/rules.d/60-bv-emmc-scheduler.rules ${libexecdir}/bv-pstore-count ${libexecdir}/bv-pstore-retain ${libexecdir}/bv-boot-health"
 
@@ -26,7 +26,7 @@ do_install() {
     install -D -m 0644 "${UNPACKDIR}/bv-coredump.conf" \
         "${D}${sysconfdir}/systemd/coredump.conf.d/bv-coredump.conf"
     install -D -m 0755 "${UNPACKDIR}/bv-boot-health" "${D}${libexecdir}/bv-boot-health"
-    sed 's|@LIBEXECDIR@|${libexecdir}|g' "${UNPACKDIR}/bv-boot-health.service" \
+    sed -e 's|@BINDIR@|${bindir}|g' -e 's|@LIBEXECDIR@|${libexecdir}|g' "${UNPACKDIR}/bv-boot-health.service" \
         > "${D}${systemd_system_unitdir}/bv-boot-health.service"
     install -m 0644 "${UNPACKDIR}/bv-journal-tmpfiles.conf" "${D}${sysconfdir}/systemd/"
     install -d "${D}${systemd_system_unitdir}/systemd-journal-flush.service.d"

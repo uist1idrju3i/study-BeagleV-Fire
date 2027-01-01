@@ -172,7 +172,7 @@ chrony を名前解決の後に開始し、異常終了時の再試行を制限�
 | `Unit` | `After` | `systemd-networkd.service multi-user.target bv-network-drops-policy.service` | 相手も起動するとき、その後に開始する。 |
 | `Service` | `Slice` | `system-bvmaintenance.slice` | サービスを所属させる cgroup の階層。 |
 | `Service` | `Type` | `oneshot` | 起動の完了判定方式。Mount 節ではファイルシステムの型。 |
-| `Service` | `ExecStart` | `@LIBEXECDIR@/bv-network-drops /sys /proc/net/snmp /proc/net/snmp6 ${RUNTIME_DIRECTORY}/counters` | 起動時に実行する。空の設定は既存の一覧を消す。 |
+| `Service` | `ExecStart` | `@BINDIR@/busybox.nosuid sh @LIBEXECDIR@/bv-network-drops /sys /proc/net/snmp /proc/net/snmp6 ${RUNTIME_DIRECTORY}/counters` | 起動時に実行する。空の設定は既存の一覧を消す。 |
 | `Service` | `DynamicUser` | `yes` | サービスの寿命に合わせてユーザーを割り当てる。 |
 | `Service` | `CPUAffinity` | `0 1` | プロセスの初期 CPU マスク。 |
 | `Service` | `CPUWeight` | `1` | 競合時の通常スケジューリングの相対配分。 |
@@ -519,7 +519,7 @@ GPIO の準備後に RT デモを開始する。サービス用 watchdog はシ�
 | `Unit` | `Description` | `Log BeagleV-Fire boot and storage health` | unit の短い説明。 |
 | `Unit` | `After` | `systemd-pstore.service` | 相手も起動するとき、その後に開始する。 |
 | `Service` | `Type` | `oneshot` | 起動の完了判定方式。Mount 節ではファイルシステムの型。 |
-| `Service` | `ExecStart` | `-@LIBEXECDIR@/bv-boot-health` | 起動時に実行する。空の設定は既存の一覧を消す。 |
+| `Service` | `ExecStart` | `-@BINDIR@/busybox.nosuid sh @LIBEXECDIR@/bv-boot-health` | 起動時に実行する。空の設定は既存の一覧を消す。 |
 | `Service` | `CPUAffinity` | `0 1` | プロセスの初期 CPU マスク。 |
 | `Service` | `Nice` | `19` | 通常優先度の調整値。大きいほど低い優先度。 |
 | `Service` | `IOSchedulingClass` | `best-effort` | プロセスの I/O 優先度クラス。 |

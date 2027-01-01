@@ -22,7 +22,7 @@ SRC_URI = " \
 
 inherit allarch systemd
 
-RDEPENDS:${PN} = "systemd-networkd nftables unbound chrony openssh-sshd apparmor"
+RDEPENDS:${PN} = "systemd-networkd nftables unbound chrony openssh-sshd apparmor busybox"
 SYSTEMD_SERVICE:${PN} = "bv-firewall.service bv-network-drops.timer"
 
 do_install() {
@@ -42,7 +42,7 @@ do_install() {
     install -d ${D}${systemd_system_unitdir}
     sed 's|@LIBEXECDIR@|${libexecdir}|g' ${UNPACKDIR}/bv-ethernet-irq@.service \
         > ${D}${systemd_system_unitdir}/bv-ethernet-irq@.service
-    sed 's|@LIBEXECDIR@|${libexecdir}|g' ${UNPACKDIR}/bv-network-drops.service \
+    sed -e 's|@BINDIR@|${bindir}|g' -e 's|@LIBEXECDIR@|${libexecdir}|g' ${UNPACKDIR}/bv-network-drops.service \
         > ${D}${systemd_system_unitdir}/bv-network-drops.service
     sed -e 's|@BASE_SBINDIR@|${base_sbindir}|g' -e 's|@DATADIR@|${datadir}|g' \
         ${UNPACKDIR}/bv-network-drops-policy.service \
