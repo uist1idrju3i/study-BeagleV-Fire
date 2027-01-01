@@ -164,8 +164,10 @@ def check():
          "journal flush must prepare its persistent path after the mounts")
     fstrim_service = set((STORAGE / "files/fstrim.service").read_text().splitlines())
     fstrim_timer = set((STORAGE / "files/fstrim.timer").read_text().splitlines())
-    need({"Type=oneshot", "ExecStart=@BASE_SBINDIR@/fstrim --verbose /data"} <= fstrim_service,
-         "fstrim service body must be packaged with the storage policy")
+    need({"Type=oneshot", "ExecStart=@BASE_SBINDIR@/fstrim --verbose /data",
+          "PrivateNetwork=yes", "MemoryDenyWriteExecute=yes",
+          "SystemCallFilter=@default @file-system @basic-io @system-service"} <= fstrim_service,
+         "fstrim service body must be packaged with upstream-style hardening")
     need({"OnCalendar=weekly", "WantedBy=timers.target"} <= fstrim_timer,
          "fstrim timer body must be packaged with the storage policy")
     for name, command in (

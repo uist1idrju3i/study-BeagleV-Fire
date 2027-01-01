@@ -6,3 +6,11 @@ ConditionVirtualization=!container
 [Service]
 Type=oneshot
 ExecStart=@BASE_SBINDIR@/fstrim --verbose /data
+PrivateDevices=no
+PrivateNetwork=yes
+PrivateUsers=no
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@default @file-system @basic-io @system-service
