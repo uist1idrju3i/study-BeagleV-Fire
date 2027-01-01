@@ -37,14 +37,12 @@ def check_led_comparisons():
     recipes = LED.parent
     variants = ("c", "rust", "wasmi", "wamr")
     names = [f"beaglev-rt-led-unpinned-{v}" for v in variants]
-    contains(recipes / "rt-led-comparison-units.inc", 'SYSTEMD_AUTO_ENABLE = "enable"',
-             'RDEPENDS:${PN} += "beaglev-rt-led"',
+    contains(recipes / "rt-led-comparison-units.inc", 'RDEPENDS:${PN} += "beaglev-rt-led"',
              "-e '/^CPUAffinity=/a AllowedCPUs=0-2' \\")
     for recipe, selected in (("beaglev-rt-led-comparison", (0, 3)),
                              ("beaglev-rt-led-rust", (1, 2))):
         contains(recipes / f"{recipe}.bb", "require rt-led-comparison-units.inc",
-                 'RDEPENDS:${PN} += "beaglev-rt-led-wasm"',
-                 'SYSTEMD_SERVICE:${PN} = "' + " ".join(names[i] + ".service" for i in selected) + '"')
+                 'RDEPENDS:${PN} += "beaglev-rt-led-wasm"')
         contains(LAYER / "recipes-core/images/beaglev-rt-image.bb", recipe + " \\")
     contains(LED / "CMakeLists.txt", "comparison(c 2 P8_PIN5_USER_LED_2)",
              "comparison(wamr 5 P8_PIN8_USER_LED_5)", "set(WAMR_BUILD_AOT 0)",
@@ -131,7 +129,8 @@ def check_cpu_and_kernel():
              "CapabilityBoundingSet=CAP_SYS_NICE CAP_IPC_LOCK",
              "AmbientCapabilities=CAP_SYS_NICE CAP_IPC_LOCK",
              "NoNewPrivileges=yes", "ProtectKernelTunables=yes", "RestrictAddressFamilies=AF_UNIX",
-             "MemoryDenyWriteExecute=yes", "WantedBy=multi-user.target")
+             "MemoryDenyWriteExecute=yes")
+    require("[Install]" not in led.read_text(), "RT LED: device activation must not start before the GPIO controller")
     for path in (led, NETWORK / "irqbalance.service", NETWORK / "10-bv-ssh-hostkeys.conf",
                  NETWORK / "20-bv-unbound.conf", NETWORK / "20-bv-no-chroot.conf",
                  RAUC / "10-bv-data.conf"):
@@ -143,8 +142,33 @@ def check_cpu_and_kernel():
                 f"{path.name}: retry failures without an unlimited restart loop")
     gpio = (LED / "70-bv-rt-led-gpio.rules").read_text()
     require(all(term in gpio for term in ('KERNELS=="20122000.gpio"', 'GROUP="beaglev-rt-led"',
-                                          'MODE="0660"', 'SYMLINK+="bv_rt_led_gpio"')),
-            "RT LED: GPIO group and alias must apply only to the LED controller")
+                                          'MODE="0660"', 'SYMLINK+="bv_rt_led_gpio"',
+                                          'ENV{SYSTEMD_ALIAS}="/dev/bv_rt_led_gpio"',
+                                          'ENV{SYSTEMD_WANTS}+="beaglev-rt-led.service"')),
+            "RT LED: GPIO group, device alias and service activation must apply only to the LED controller")
+    activation_rules = {
+        "71-bv-rt-led-comparison.rules": ("beaglev-rt-led-unpinned-c.service", "beaglev-rt-led-unpinned-wamr.service"),
+        "72-bv-rt-led-rust.rules": ("beaglev-rt-led-unpinned-rust.service", "beaglev-rt-led-unpinned-wasmi.service"),
+    }
+    for name, services in activation_rules.items():
+        rule = (LED / name).read_text()
+        require('KERNELS=="20122000.gpio"' in rule and 'TAG+="systemd"' in rule
+                and all(service in rule for service in services),
+                f"{name}: comparison services must be activated by the LED GPIO device")
+    packaged_units = {
+        "beaglev-rt-led.bb": ("beaglev-rt-led.service",),
+        "beaglev-rt-led-comparison.bb": ("beaglev-rt-led-unpinned-c.service", "beaglev-rt-led-unpinned-wamr.service"),
+        "beaglev-rt-led-rust.bb": ("beaglev-rt-led-unpinned-rust.service", "beaglev-rt-led-unpinned-wasmi.service"),
+    }
+    for recipe, units in packaged_units.items():
+        text = (LED.parent / recipe).read_text()
+        require("SYSTEMD_SERVICE" not in text,
+                f"{recipe}: RT LED units must be device-activated rather than boot-enabled")
+        require(all(unit in text for unit in units),
+                f"{recipe}: device-activated units must still be packaged")
+    mark_good = (RAUC / "bv-rauc-mark-good.service").read_text()
+    require("beaglev-rt-led.service" not in mark_good,
+            "RAUC health must not pull the RT LED service into the boot transaction")
     check_led_comparisons()
     contains(RT / "10-bv-watchdog.conf", "WatchdogDevice=/dev/watchdog0",
              "RuntimeWatchdogSec=15s", "RebootWatchdogSec=25s",

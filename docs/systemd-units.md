@@ -274,8 +274,8 @@ RAUC が共有データ領域を使用する。更新中も他サービスの資
 | 節 | ディレクティブ | 値 | 役割 |
 |---|---|---|---|
 | `Unit` | `Description` | `Confirm the healthy BeagleV-Fire RAUC boot slot` | unit の短い説明。 |
-| `Unit` | `Wants` | `data.mount rauc.service systemd-networkd.service unbound.service chronyd.service sshd.service beaglev-rt-led.service` | 関連 unit の起動を試みる。相手が失敗してもこの unit を必ず停止するわけではない。 |
-| `Unit` | `After` | `data.mount rauc.service systemd-networkd.service unbound.service chronyd.service sshd.service beaglev-rt-led.service` | 相手も起動するとき、その後に開始する。 |
+| `Unit` | `Wants` | `data.mount rauc.service systemd-networkd.service unbound.service chronyd.service sshd.service` | 関連 unit の起動を試みる。相手が失敗してもこの unit を必ず停止するわけではない。 |
+| `Unit` | `After` | `data.mount rauc.service systemd-networkd.service unbound.service chronyd.service sshd.service` | 相手も起動するとき、その後に開始する。 |
 | `Service` | `Type` | `oneshot` | 起動の完了判定方式。Mount 節ではファイルシステムの型。 |
 | `Service` | `ExecStart` | `@LIBEXECDIR@/bv-rauc-mark-good` | 起動時に実行する。空の設定は既存の一覧を消す。 |
 | `Service` | `StandardOutput` | `journal+console` | 標準出力の送り先。 |
@@ -349,7 +349,7 @@ RT 作業を CPU 3 に置き、資源を優先配分する。 [設定ファイ�
 
 ## beaglev-rt-led.service
 
-GPIO の準備後に RT デモを開始する。サービス用 watchdog はシステム全体の watchdog とは別。 [設定ファイル](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/files/beaglev-rt-led.service)
+GPIO device が出現したときに udev の `SYSTEMD_WANTS` で RT デモを開始する。起動 transaction からは外し、GPIO がまだ無い起動直後に dependency failure を残さない。サービス用 watchdog はシステム全体の watchdog とは別。 [設定ファイル](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/files/beaglev-rt-led.service)
 
 | 節 | ディレクティブ | 値 | 役割 |
 |---|---|---|---|
@@ -393,11 +393,11 @@ GPIO の準備後に RT デモを開始する。サービス用 watchdog はシ�
 | `Service` | `RestrictRealtime` | `no` | RT スケジューリングの利用を制限する。 |
 | `Service` | `DevicePolicy` | `closed` | デバイスへのアクセス方針。 |
 | `Service` | `DeviceAllow` | `/dev/bv_rt_led_gpio rw` | 方針から例外として許すデバイスと操作。 |
-| `Install` | `WantedBy` | `multi-user.target` | 有効化時に依存を追加するターゲット。 |
+
 
 ## RT LED 比較サービス
 
-[ユニット生成処理](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/rt-led-comparison-units.inc) は、既存の LED ユニットをテンプレートとして各レシピの `do_install` で 4 ファイルを生成します。そのため、比較用の `.service` ファイルはソースツリーにはありません。製品では各サービスを個別に起動・停止できます。
+[ユニット生成処理](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/rt-led-comparison-units.inc) は、既存の LED ユニットをテンプレートとして各レシピの `do_install` で 4 ファイルを生成します。そのため、比較用の `.service` ファイルはソースツリーにはありません。製品では各サービスを個別に起動・停止できます。GPIO device が出現したとき、比較用の udev rule が `SYSTEMD_WANTS` で各サービスを起動します。
 
 | 方式 | 生成するファイル | 実行時ディレクトリ |
 |---|---|---|
@@ -408,7 +408,7 @@ GPIO の準備後に RT デモを開始する。サービス用 watchdog はシ�
 
 実行ファイルはユニットごとに異なります。GPIO の準備待ち、読み書き制限、watchdog、5 秒後の再起動と 60 秒間に 3 回の起動制限は既存版と同じです。
 
-各サービスは、`CPUAffinity=0-2` と cgroup の `AllowedCPUs=0-2` で CPU 0–2 に制限します。既定の起動先は `multi-user.target` です。AppArmor は unit ごとに別のプロファイルを適用し、Wasm 版にだけ共有モジュールの読み取りを許可します。Wasmi と WAMR はインタープリターを使うので、`MemoryDenyWriteExecute=yes` は維持します。
+各サービスは、`CPUAffinity=0-2` と cgroup の `AllowedCPUs=0-2` で CPU 0–2 に制限します。起動は `multi-user.target` ではなく GPIO device 出現に結び付けます。AppArmor は unit ごとに別のプロファイルを適用し、Wasm 版にだけ共有モジュールの読み取りを許可します。Wasmi と WAMR はインタープリターを使うので、`MemoryDenyWriteExecute=yes` は維持します。
 
 ## fstrim.service
 
