@@ -162,6 +162,12 @@ def check():
     need(set(flush["Unit"]["RequiresMountsFor"].split()) >= {"/data", "/var/volatile"}
          and "systemd-tmpfiles --create" in flush["Service"]["ExecStartPre"],
          "journal flush must prepare its persistent path after the mounts")
+    fstrim_service = set((STORAGE / "files/fstrim.service").read_text().splitlines())
+    fstrim_timer = set((STORAGE / "files/fstrim.timer").read_text().splitlines())
+    need({"Type=oneshot", "ExecStart=@BASE_SBINDIR@/fstrim --verbose /data"} <= fstrim_service,
+         "fstrim service body must be packaged with the storage policy")
+    need({"OnCalendar=weekly", "WantedBy=timers.target"} <= fstrim_timer,
+         "fstrim timer body must be packaged with the storage policy")
     for name, command in (
         ("bv-btrfs-scrub.service", "ExecStart=@BINDIR@/btrfs scrub start -B /data"),
         ("10-bv-fstrim-data.conf", "ExecStart=@BASE_SBINDIR@/fstrim --verbose /data"),

@@ -410,6 +410,34 @@ GPIO の準備後に RT デモを開始する。サービス用 watchdog はシ�
 
 各サービスは、`CPUAffinity=0-2` と cgroup の `AllowedCPUs=0-2` で CPU 0–2 に制限します。既定の起動先は `multi-user.target` です。AppArmor は unit ごとに別のプロファイルを適用し、Wasm 版にだけ共有モジュールの読み取りを許可します。Wasmi と WAMR はインタープリターを使うので、`MemoryDenyWriteExecute=yes` は維持します。
 
+## fstrim.service
+
+週次 timer から起動される trim 本体。製品側で unit を提供し、詳細な対象と資源制限は `10-bv-fstrim-data.conf` に分ける。 [設定ファイル](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/storage/files/fstrim.service)
+
+| 節 | ディレクティブ | 値 | 役割 |
+|---|---|---|---|
+| `Unit` | `Description` | `Discard unused blocks on filesystems` | 人間向けの説明。 |
+| `Unit` | `Documentation` | `man:fstrim(8)` | 関連する説明文書。 |
+| `Unit` | `ConditionVirtualization` | `!container` | コンテナでは実行しない。 |
+| `Service` | `Type` | `oneshot` | 短時間で終わる処理として起動する。 |
+| `Service` | `ExecStart` | `@BASE_SBINDIR@/fstrim --verbose /data` | 起動時に実行する。 |
+
+## fstrim.timer
+
+週次 trim の発火本体。製品側で unit を提供し、製品固有の時刻条件は `10-bv-fstrim-timer.conf` に分ける。 [設定ファイル](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/storage/files/fstrim.timer)
+
+| 節 | ディレクティブ | 値 | 役割 |
+|---|---|---|---|
+| `Unit` | `Description` | `Discard unused filesystem blocks once a week` | 人間向けの説明。 |
+| `Unit` | `Documentation` | `man:fstrim(8)` | 関連する説明文書。 |
+| `Unit` | `ConditionVirtualization` | `!container` | コンテナでは実行しない。 |
+| `Unit` | `ConditionPathExists` | `!/etc/initrd-release` | initramfs では実行しない。 |
+| `Timer` | `OnCalendar` | `weekly` | カレンダー時刻による発火条件。 |
+| `Timer` | `AccuracySec` | `1h` | 発火精度。 |
+| `Timer` | `Persistent` | `true` | 電源停止などで逃したカレンダータイマーの実行を補うか指定する。 |
+| `Timer` | `RandomizedDelaySec` | `100min` | 複数の処理が重なるのを避けるランダムな遅れの上限。 |
+| `Install` | `WantedBy` | `timers.target` | timer 起動対象への所属。 |
+
 ## 10-bv-fstrim-data.conf
 
 実際にマウントした /data だけを低い優先度で trim する。 [設定ファイル](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/storage/files/10-bv-fstrim-data.conf)

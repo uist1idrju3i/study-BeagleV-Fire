@@ -3,7 +3,7 @@ LICENSE = "MIT"
 LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
 
 SRC_URI = "file://data.mount file://10-bv-persistent.conf file://10-bv-journal-data.conf file://bv-journal-tmpfiles.conf file://bv-zram.service file://bv-zram"
-SRC_URI += "file://bv-btrfs-scrub.service file://bv-btrfs-scrub.timer file://10-bv-fstrim-timer.conf file://10-bv-fstrim-data.conf"
+SRC_URI += "file://bv-btrfs-scrub.service file://bv-btrfs-scrub.timer file://fstrim.service file://fstrim.timer file://10-bv-fstrim-timer.conf file://10-bv-fstrim-data.conf"
 SRC_URI += "file://10-bv-pstore-data.conf file://bv-pstore-count file://bv-pstore-retain.c"
 SRC_URI += "file://bv-boot-health file://bv-boot-health.service file://bv-coredump.conf file://60-bv-emmc-scheduler.rules"
 S = "${UNPACKDIR}"
@@ -43,6 +43,9 @@ do_install() {
     sed 's|@BINDIR@|${bindir}|g' "${UNPACKDIR}/bv-btrfs-scrub.service" \
         > "${D}${systemd_system_unitdir}/bv-btrfs-scrub.service"
     install -m 0644 "${UNPACKDIR}/bv-btrfs-scrub.timer" "${D}${systemd_system_unitdir}/"
+    install -m 0644 "${UNPACKDIR}/fstrim.timer" "${D}${systemd_system_unitdir}/"
+    sed 's|@BASE_SBINDIR@|${base_sbindir}|g' "${UNPACKDIR}/fstrim.service" \
+        > "${D}${systemd_system_unitdir}/fstrim.service"
     install -D -m 0644 "${UNPACKDIR}/10-bv-fstrim-timer.conf" \
         "${D}${systemd_system_unitdir}/fstrim.timer.d/10-bv-fstrim-timer.conf"
     install -d "${D}${systemd_system_unitdir}/fstrim.service.d" "${D}${systemd_system_unitdir}/timers.target.wants"
