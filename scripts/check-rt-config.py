@@ -169,6 +169,9 @@ def check_cpu_and_kernel():
     mark_good = (RAUC / "bv-rauc-mark-good.service").read_text()
     require("beaglev-rt-led.service" not in mark_good,
             "RAUC health must not pull the RT LED service into the boot transaction")
+    mark_good_script = (RAUC / "bv-rauc-mark-good").read_text()
+    require(mark_good_script.count('systemctl is-active --quiet "$service"') == 2,
+            "RAUC health must recheck required services after waiting for the RT LED")
     check_led_comparisons()
     contains(RT / "10-bv-watchdog.conf", "WatchdogDevice=/dev/watchdog0",
              "RuntimeWatchdogSec=15s", "RebootWatchdogSec=25s",

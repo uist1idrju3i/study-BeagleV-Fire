@@ -97,6 +97,10 @@ while ! systemctl is-active --quiet beaglev-rt-led.service; do
     sleep 1
 done
 
+for service in rauc.service systemd-networkd.service unbound.service chronyd.service sshd.service; do
+    systemctl is-active --quiet "$service" || fail "$service" not_active
+done
+
 for attempt in 1 2 3; do
     if output=$(timeout --foreground -s KILL 5s rauc status mark-good 2>&1); then
         [ -z "$output" ] || printf '%s\n' "$output"
