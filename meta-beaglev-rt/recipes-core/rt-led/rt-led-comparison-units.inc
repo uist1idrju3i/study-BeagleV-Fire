@@ -4,8 +4,6 @@ inherit systemd
 
 RDEPENDS:${PN} += "beaglev-rt-led"
 
-SYSTEMD_AUTO_ENABLE = "enable"
-
 bv_install_comparison_unit() {
     variant=$1
     args=$2

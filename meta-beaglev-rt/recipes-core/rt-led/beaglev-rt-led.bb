@@ -9,11 +9,10 @@ inherit pkgconfig systemd useradd
 
 DEPENDS = "libgpiod systemd"
 RDEPENDS:${PN} = "beaglev-rt-config libgcc"
-SYSTEMD_SERVICE:${PN} = "beaglev-rt-led.service"
 USERADD_PACKAGES = "${PN}"
 GROUPADD_PARAM:${PN} = "--system beaglev-rt-led"
 USERADD_PARAM:${PN} = "--system --gid beaglev-rt-led --home-dir / --no-create-home --shell /sbin/nologin beaglev-rt-led"
-FILES:${PN} += "${nonarch_base_libdir}/udev/rules.d/70-bv-rt-led-gpio.rules"
+FILES:${PN} += "${nonarch_base_libdir}/udev/rules.d/70-bv-rt-led-gpio.rules ${systemd_system_unitdir}/beaglev-rt-led.service"
 
 do_compile() {
     ${CC} ${CFLAGS} -std=c11 -O2 -Wall -Wextra -Werror -pthread "${S}/beaglev-rt-led.c" \

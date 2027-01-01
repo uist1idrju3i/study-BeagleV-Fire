@@ -1,1 +1,1 @@
-SUBSYSTEM=="gpio", KERNEL=="gpiochip*", KERNELS=="20122000.gpio", GROUP="beaglev-rt-led", MODE="0660", SYMLINK+="bv_rt_led_gpio", TAG+="systemd", ENV{SYSTEMD_ALIAS}="/dev/bv_rt_led_gpio"
+SUBSYSTEM=="gpio", KERNEL=="gpiochip*", KERNELS=="20122000.gpio", GROUP="beaglev-rt-led", MODE="0660", SYMLINK+="bv_rt_led_gpio", TAG+="systemd", ENV{SYSTEMD_ALIAS}="/dev/bv_rt_led_gpio", ENV{SYSTEMD_WANTS}+="beaglev-rt-led.service"

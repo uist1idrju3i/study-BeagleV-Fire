@@ -41,6 +41,3 @@ MemoryDenyWriteExecute=yes
 RestrictRealtime=no
 DevicePolicy=closed
 DeviceAllow=/dev/bv_rt_led_gpio rw
-
-[Install]
-WantedBy=multi-user.target

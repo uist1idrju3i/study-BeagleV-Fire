@@ -162,6 +162,14 @@ def check():
     need(set(flush["Unit"]["RequiresMountsFor"].split()) >= {"/data", "/var/volatile"}
          and "systemd-tmpfiles --create" in flush["Service"]["ExecStartPre"],
          "journal flush must prepare its persistent path after the mounts")
+    fstrim_service = set((STORAGE / "files/fstrim.service").read_text().splitlines())
+    fstrim_timer = set((STORAGE / "files/fstrim.timer").read_text().splitlines())
+    need({"Type=oneshot", "ExecStart=@BASE_SBINDIR@/fstrim --verbose /data",
+          "PrivateNetwork=yes", "MemoryDenyWriteExecute=yes",
+          "SystemCallFilter=@default @file-system @basic-io @system-service"} <= fstrim_service,
+         "fstrim service body must be packaged with upstream-style hardening")
+    need({"OnCalendar=weekly", "WantedBy=timers.target"} <= fstrim_timer,
+         "fstrim timer body must be packaged with the storage policy")
     for name, command in (
         ("bv-btrfs-scrub.service", "ExecStart=@BINDIR@/btrfs scrub start -B /data"),
         ("10-bv-fstrim-data.conf", "ExecStart=@BASE_SBINDIR@/fstrim --verbose /data"),
@@ -178,8 +186,9 @@ def check():
             need("StateDirectory=btrfs" in unit, "scrub needs writable state for status and progress")
     pstore = (STORAGE / "files/10-bv-pstore-data.conf").read_text().splitlines()
     boot_health = (STORAGE / "files/bv-boot-health.service").read_text().splitlines()
-    need({"PrivateIPC=yes", "RestrictRealtime=yes"} <= set(boot_health),
-         "boot health must not share IPC or raise itself to realtime priority")
+    need({"PrivateIPC=yes", "RestrictRealtime=yes",
+           "ExecStart=-@BINDIR@/busybox.nosuid sh @LIBEXECDIR@/bv-boot-health"} <= set(boot_health),
+         "boot health must use the non-interactive BusyBox shell and must not share IPC or raise itself to realtime priority")
     for name, unit in (("pstore", pstore), ("boot health", boot_health)):
         need({"CPUAffinity=0 1", "Nice=19", "IOSchedulingClass=best-effort", "IOSchedulingPriority=7"} <= set(unit)
              and not {"CPUSchedulingPolicy=idle", "IOSchedulingClass=idle", "OOMScoreAdjust=1000",

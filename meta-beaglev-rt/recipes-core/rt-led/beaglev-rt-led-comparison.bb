@@ -4,7 +4,7 @@ LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda
     file://${UNPACKDIR}/wasm-micro-runtime/LICENSE;md5=9bac531f750f8b679d03181996ba09a1"
 
 SRC_URI = "file://wasm-micro-runtime \
-    file://CMakeLists.txt file://beaglev-rt-led.c file://rt-led-wamr.c file://rt-led-wamr.h"
+    file://CMakeLists.txt file://beaglev-rt-led.c file://rt-led-wamr.c file://rt-led-wamr.h file://71-bv-rt-led-comparison.rules"
 S = "${UNPACKDIR}"
 
 do_fetch[file-checksums] += "${THISDIR}/../../../vendor/wasm-micro-runtime:True ${THISDIR}/../../../.git/index:True"
@@ -44,7 +44,6 @@ require rt-led-comparison-units.inc
 
 DEPENDS = "libgpiod systemd"
 RDEPENDS:${PN} += "beaglev-rt-led-wasm"
-SYSTEMD_SERVICE:${PN} = "beaglev-rt-led-unpinned-c.service beaglev-rt-led-unpinned-wamr.service"
 
 EXTRA_OECMAKE = "-DWAMR_ROOT_DIR=${S}/wasm-micro-runtime -DWAMR_BUILD_TARGET=RISCV64 \
     -DBV_WASM_FILE=${datadir}/beaglev-rt-led/rt-led-cycle.wasm"
@@ -54,4 +53,8 @@ do_install() {
         install -D -m 0755 "${B}/$variant" "${D}${bindir}/$variant"
         bv_install_comparison_unit "$variant" ""
     done
+    install -D -m 0644 "${UNPACKDIR}/71-bv-rt-led-comparison.rules" \
+        "${D}${nonarch_base_libdir}/udev/rules.d/71-bv-rt-led-comparison.rules"
 }
+
+FILES:${PN} += "${nonarch_base_libdir}/udev/rules.d/71-bv-rt-led-comparison.rules ${systemd_system_unitdir}/beaglev-rt-led-unpinned-c.service ${systemd_system_unitdir}/beaglev-rt-led-unpinned-wamr.service"

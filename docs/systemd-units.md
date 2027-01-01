@@ -172,7 +172,7 @@ chrony を名前解決の後に開始し、異常終了時の再試行を制限�
 | `Unit` | `After` | `systemd-networkd.service multi-user.target bv-network-drops-policy.service` | 相手も起動するとき、その後に開始する。 |
 | `Service` | `Slice` | `system-bvmaintenance.slice` | サービスを所属させる cgroup の階層。 |
 | `Service` | `Type` | `oneshot` | 起動の完了判定方式。Mount 節ではファイルシステムの型。 |
-| `Service` | `ExecStart` | `@LIBEXECDIR@/bv-network-drops /sys /proc/net/snmp /proc/net/snmp6 ${RUNTIME_DIRECTORY}/counters` | 起動時に実行する。空の設定は既存の一覧を消す。 |
+| `Service` | `ExecStart` | `@BINDIR@/busybox.nosuid sh @LIBEXECDIR@/bv-network-drops /sys /proc/net/snmp /proc/net/snmp6 ${RUNTIME_DIRECTORY}/counters` | 起動時に実行する。空の設定は既存の一覧を消す。 |
 | `Service` | `DynamicUser` | `yes` | サービスの寿命に合わせてユーザーを割り当てる。 |
 | `Service` | `CPUAffinity` | `0 1` | プロセスの初期 CPU マスク。 |
 | `Service` | `CPUWeight` | `1` | 競合時の通常スケジューリングの相対配分。 |
@@ -274,8 +274,8 @@ RAUC が共有データ領域を使用する。更新中も他サービスの資
 | 節 | ディレクティブ | 値 | 役割 |
 |---|---|---|---|
 | `Unit` | `Description` | `Confirm the healthy BeagleV-Fire RAUC boot slot` | unit の短い説明。 |
-| `Unit` | `Wants` | `data.mount rauc.service systemd-networkd.service unbound.service chronyd.service sshd.service beaglev-rt-led.service` | 関連 unit の起動を試みる。相手が失敗してもこの unit を必ず停止するわけではない。 |
-| `Unit` | `After` | `data.mount rauc.service systemd-networkd.service unbound.service chronyd.service sshd.service beaglev-rt-led.service` | 相手も起動するとき、その後に開始する。 |
+| `Unit` | `Wants` | `data.mount rauc.service systemd-networkd.service unbound.service chronyd.service sshd.service` | 関連 unit の起動を試みる。相手が失敗してもこの unit を必ず停止するわけではない。 |
+| `Unit` | `After` | `data.mount rauc.service systemd-networkd.service unbound.service chronyd.service sshd.service` | 相手も起動するとき、その後に開始する。 |
 | `Service` | `Type` | `oneshot` | 起動の完了判定方式。Mount 節ではファイルシステムの型。 |
 | `Service` | `ExecStart` | `@LIBEXECDIR@/bv-rauc-mark-good` | 起動時に実行する。空の設定は既存の一覧を消す。 |
 | `Service` | `StandardOutput` | `journal+console` | 標準出力の送り先。 |
@@ -349,7 +349,7 @@ RT 作業を CPU 3 に置き、資源を優先配分する。 [設定ファイ�
 
 ## beaglev-rt-led.service
 
-GPIO の準備後に RT デモを開始する。サービス用 watchdog はシステム全体の watchdog とは別。 [設定ファイル](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/files/beaglev-rt-led.service)
+GPIO device が出現したときに udev の `SYSTEMD_WANTS` で RT デモを開始する。起動 transaction からは外し、GPIO がまだ無い起動直後に dependency failure を残さない。サービス用 watchdog はシステム全体の watchdog とは別。 [設定ファイル](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/files/beaglev-rt-led.service)
 
 | 節 | ディレクティブ | 値 | 役割 |
 |---|---|---|---|
@@ -393,11 +393,11 @@ GPIO の準備後に RT デモを開始する。サービス用 watchdog はシ�
 | `Service` | `RestrictRealtime` | `no` | RT スケジューリングの利用を制限する。 |
 | `Service` | `DevicePolicy` | `closed` | デバイスへのアクセス方針。 |
 | `Service` | `DeviceAllow` | `/dev/bv_rt_led_gpio rw` | 方針から例外として許すデバイスと操作。 |
-| `Install` | `WantedBy` | `multi-user.target` | 有効化時に依存を追加するターゲット。 |
+
 
 ## RT LED 比較サービス
 
-[ユニット生成処理](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/rt-led-comparison-units.inc) は、既存の LED ユニットをテンプレートとして各レシピの `do_install` で 4 ファイルを生成します。そのため、比較用の `.service` ファイルはソースツリーにはありません。製品では各サービスを個別に起動・停止できます。
+[ユニット生成処理](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/rt-led/rt-led-comparison-units.inc) は、既存の LED ユニットをテンプレートとして各レシピの `do_install` で 4 ファイルを生成します。そのため、比較用の `.service` ファイルはソースツリーにはありません。製品では各サービスを個別に起動・停止できます。GPIO device が出現したとき、比較用の udev rule が `SYSTEMD_WANTS` で各サービスを起動します。
 
 | 方式 | 生成するファイル | 実行時ディレクトリ |
 |---|---|---|
@@ -408,7 +408,35 @@ GPIO の準備後に RT デモを開始する。サービス用 watchdog はシ�
 
 実行ファイルはユニットごとに異なります。GPIO の準備待ち、読み書き制限、watchdog、5 秒後の再起動と 60 秒間に 3 回の起動制限は既存版と同じです。
 
-各サービスは、`CPUAffinity=0-2` と cgroup の `AllowedCPUs=0-2` で CPU 0–2 に制限します。既定の起動先は `multi-user.target` です。AppArmor は unit ごとに別のプロファイルを適用し、Wasm 版にだけ共有モジュールの読み取りを許可します。Wasmi と WAMR はインタープリターを使うので、`MemoryDenyWriteExecute=yes` は維持します。
+各サービスは、`CPUAffinity=0-2` と cgroup の `AllowedCPUs=0-2` で CPU 0–2 に制限します。起動は `multi-user.target` ではなく GPIO device 出現に結び付けます。AppArmor は unit ごとに別のプロファイルを適用し、Wasm 版にだけ共有モジュールの読み取りを許可します。Wasmi と WAMR はインタープリターを使うので、`MemoryDenyWriteExecute=yes` は維持します。
+
+## fstrim.service
+
+週次 timer から起動される trim 本体。製品側で unit を提供し、詳細な対象と資源制限は `10-bv-fstrim-data.conf` に分ける。 [設定ファイル](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/storage/files/fstrim.service)
+
+| 節 | ディレクティブ | 値 | 役割 |
+|---|---|---|---|
+| `Unit` | `Description` | `Discard unused blocks on filesystems` | 人間向けの説明。 |
+| `Unit` | `Documentation` | `man:fstrim(8)` | 関連する説明文書。 |
+| `Unit` | `ConditionVirtualization` | `!container` | コンテナでは実行しない。 |
+| `Service` | `Type` | `oneshot` | 短時間で終わる処理として起動する。 |
+| `Service` | `ExecStart` | `@BASE_SBINDIR@/fstrim --verbose /data` | 起動時に実行する。 |
+
+## fstrim.timer
+
+週次 trim の発火本体。製品側で unit を提供し、製品固有の時刻条件は `10-bv-fstrim-timer.conf` に分ける。 [設定ファイル](https://github.com/uist1idrju3i/study-BeagleV-Fire/blob/main/meta-beaglev-rt/recipes-core/storage/files/fstrim.timer)
+
+| 節 | ディレクティブ | 値 | 役割 |
+|---|---|---|---|
+| `Unit` | `Description` | `Discard unused filesystem blocks once a week` | 人間向けの説明。 |
+| `Unit` | `Documentation` | `man:fstrim(8)` | 関連する説明文書。 |
+| `Unit` | `ConditionVirtualization` | `!container` | コンテナでは実行しない。 |
+| `Unit` | `ConditionPathExists` | `!/etc/initrd-release` | initramfs では実行しない。 |
+| `Timer` | `OnCalendar` | `weekly` | カレンダー時刻による発火条件。 |
+| `Timer` | `AccuracySec` | `1h` | 発火精度。 |
+| `Timer` | `Persistent` | `true` | 電源停止などで逃したカレンダータイマーの実行を補うか指定する。 |
+| `Timer` | `RandomizedDelaySec` | `100min` | 複数の処理が重なるのを避けるランダムな遅れの上限。 |
+| `Install` | `WantedBy` | `timers.target` | timer 起動対象への所属。 |
 
 ## 10-bv-fstrim-data.conf
 
@@ -491,7 +519,7 @@ GPIO の準備後に RT デモを開始する。サービス用 watchdog はシ�
 | `Unit` | `Description` | `Log BeagleV-Fire boot and storage health` | unit の短い説明。 |
 | `Unit` | `After` | `systemd-pstore.service` | 相手も起動するとき、その後に開始する。 |
 | `Service` | `Type` | `oneshot` | 起動の完了判定方式。Mount 節ではファイルシステムの型。 |
-| `Service` | `ExecStart` | `-@LIBEXECDIR@/bv-boot-health` | 起動時に実行する。空の設定は既存の一覧を消す。 |
+| `Service` | `ExecStart` | `-@BINDIR@/busybox.nosuid sh @LIBEXECDIR@/bv-boot-health` | 起動時に実行する。空の設定は既存の一覧を消す。 |
 | `Service` | `CPUAffinity` | `0 1` | プロセスの初期 CPU マスク。 |
 | `Service` | `Nice` | `19` | 通常優先度の調整値。大きいほど低い優先度。 |
 | `Service` | `IOSchedulingClass` | `best-effort` | プロセスの I/O 優先度クラス。 |

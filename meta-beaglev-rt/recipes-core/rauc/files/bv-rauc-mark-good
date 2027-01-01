@@ -86,7 +86,18 @@ printf '%s\n' "$table" | awk -v root="$slot_root" -v hash="$slot_hash" '
 findmnt -rne --mountpoint /data --source PARTLABEL=bv-data --types btrfs --options rw >/dev/null ||
     fail data expected_writable_btrfs
 
-for service in rauc.service systemd-networkd.service unbound.service chronyd.service sshd.service beaglev-rt-led.service; do
+for service in rauc.service systemd-networkd.service unbound.service chronyd.service sshd.service; do
+    systemctl is-active --quiet "$service" || fail "$service" not_active
+done
+
+led_wait=0
+while ! systemctl is-active --quiet beaglev-rt-led.service; do
+    [ "$led_wait" -lt 30 ] || fail beaglev-rt-led.service not_active
+    led_wait=$((led_wait + 1))
+    sleep 1
+done
+
+for service in rauc.service systemd-networkd.service unbound.service chronyd.service sshd.service; do
     systemctl is-active --quiet "$service" || fail "$service" not_active
 done
 
